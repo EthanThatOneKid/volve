@@ -1,10 +1,10 @@
 [project]
-name = "example_package_chasemolenaar"
+name = "volve"
 version = "0.0.1"
 authors = [
-  { name="Example Author", email="author@example.com" },
+  { name="Chase Molenaar", email="chasemolenaar@gmail.com" },
 ]
-description = "A small example package"
+description = "A comprehensive query library in Python combining techniques from SQL, Pandas, Datalog, Cypher, JSMESPath, Egison, APL, and a sprinkling of experimental research."
 readme = "README.md"
 requires-python = ">=3.9"
 classifiers = [
@@ -15,5 +15,5 @@ license = "MIT"
 license-files = ["LICEN[CS]E*"]
 
 [project.urls]
-Homepage = "https://github.com/pypa/sampleproject"
-Issues = "https://github.com/pypa/sampleproject/issues"
+Homepage = "https://github.com/chasemolenaar/volve/"
+Issues = "https://github.com/chasemolenaar/volve/issues"
