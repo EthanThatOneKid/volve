@@ -1,14 +1,17 @@
 # AGEX
 
 from itertools import groupby
-from .oh import Oh, Ohs
-
-o = Oh()
+from .oh import Oh, o
 
 
 class Agex:
     def __init__(self, obj):
         self.obj = obj
+
+    def __call__(self, *args, **kwargs):
+        if not args and not kwargs:
+            # TODO: for nested Ages; Agex containing Digex
+            return [i for i in self.obj]
 
     def __eq__(self, other):
         if isinstance(other, Agex):
@@ -17,7 +20,10 @@ class Agex:
         elif isinstance(other, Oh):
             return self.obj is not None
 
-        elif any(isinstance(ob, Ohs) for ob in self.obj):
+        elif any(ob is o for ob in self.obj):
+            return Agex([ob1 == ob2 for ob1, ob2 in zip(self.obj, other)])
+
+        elif any(ob is ... for ob in self.obj):
             return self._match_wild(other)
 
         elif len(self.obj) != len(other):
@@ -29,11 +35,11 @@ class Agex:
         return [ob == item for ob, item in zip(self.obj, other)]
 
     def _match_wild(self, other):
-        # [1, *o, 4, *o, 7] -> [[1], [4], [7]]
-        pieces = [list(g) for is_ohs, g in groupby(self.obj, lambda ob: isinstance(ob, Ohs)) if not is_ohs]
-        if isinstance(self.obj[0], Ohs):
+        # [1, ..., 4, ..., 7] -> [[1], [4], [7]]
+        pieces = [list(g) for is_ellipsis, g in groupby(self.obj, lambda ob: ob is ...) if not is_ellipsis]
+        if self.obj[0] is ...:
             pieces.insert(0, [])
-        if isinstance(self.obj[-1], Ohs):
+        if self.obj[-1] is ...:
             pieces.append([])
 
         head, *middle, tail = pieces
@@ -88,7 +94,7 @@ class Agex:
                 result[s + j] = p == other[s + j] #type:ignore
             pos = s + len(middle[i]) #type:ignore
 
-        return result
+        return Agex(result)
 
     def __repr__(self):
         return f"{self.obj!r}"

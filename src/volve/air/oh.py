@@ -10,16 +10,14 @@ class Oh:
         return False
 
     def __getitem__(self, items):
-        return volve([*items])
+        return NotImplemented
 
-    # Overload unpacking
     def __iter__(self):
-        yield from [Ohs()]
+        return NotImplemented
 
     def __repr__(self):
         return "o"
 
-class Ohs:
-    pass
-
+# Initialize Oh class instance as `o`
+o = Oh()
 
