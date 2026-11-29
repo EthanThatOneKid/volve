@@ -8,7 +8,7 @@
 # Let's imagine we have a JSON object resembling
 import json
 import os
-from trees import *
+from ....test.data.trees import *
 #%%
 # TODO: Make _ be a universal lambda instance
 # lambda x: x + 2 <=> _ + 2 <=> {_: _+2}
