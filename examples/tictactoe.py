@@ -1,0 +1,69 @@
+#%%
+from agex import volve
+
+volve([1, 2, 3]) == [1, o, 3]
+
+Volve |= list
+list |= Volve
+
+1 in Volve
+
+Volve in [1, 2, 3]
+
+A = Volve(1)
+A in [1, 2, 3]   # True (because A == 1)
+
+[1, o] in [1, 2, 3]
+
+
+Volve([o, o, o]) in [['-', 'x', '-'], ['x', 'x', 'o'], ['o', 'o', 'x']]
+
+Custom([['x'],['x'],['x']]) in [['x', 'x', '-'], ['x', '-', 'o'], ['x', 'o', 'x']]
+
+#%%
+
+class Custom:
+    def __init__(self, pattern):
+        self.pattern = pattern
+        self._seen_rows = []
+
+    def __eq__(self, row):
+        # Ignore non-list comparisons
+        if not isinstance(row, list):
+            return False
+
+        self._seen_rows.append(row)
+
+        # Once we've seen all 3 rows of the board, evaluate the full 2D match!
+        if len(self._seen_rows) == 3:
+            board = self._seen_rows
+            self._seen_rows = []  # Reset for future 'in' checks
+            return self._matches_board(board)
+
+        # Return False on rows 0 and 1 so list.__contains__ keeps feeding us rows
+        return False
+
+    def _matches_board(self, board):
+        # Check if pattern (e.g. [['x'], ['x'], ['x']]) appears anywhere in 3x3 board
+        p_rows = len(self.pattern)
+        p_cols = len(self.pattern[0])
+
+        for r in range(3 - p_rows + 1):
+            for c in range(3 - p_cols + 1):
+                if all(
+                    board[r + dr][c + dc] == self.pattern[dr][dc]
+                    for dr in range(p_rows)
+                    for dc in range(p_cols)
+                ):
+                    return True
+        return False
+
+board = [
+    ['x', 'x', '-'],
+    ['x', '-', 'o'],
+    ['x', 'o', 'x']
+]
+
+print(Custom([['x'], ['x'], ['x']]) in board)  # True (Left column match!)
+print(Custom([['o'], ['o'], ['o']]) in board)  # False
+

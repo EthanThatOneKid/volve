@@ -1,12 +1,17 @@
 [project]
 name = "volve"
 version = "0.0.1"
+dependencies = [
+  "numpy",
+  "pandas"
+]
 authors = [
   { name="Chase Molenaar", email="chasemolenaar@gmail.com" },
+  { name="Ryan Rashidian", email="ryanrashidian@gmail.com" }
 ]
 description = "A comprehensive query library in Python combining techniques from SQL, Pandas, Datalog, Cypher, JSMESPath, Egison, APL, and a sprinkling of experimental research."
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 classifiers = [
     "Programming Language :: Python :: 3",
     "Operating System :: OS Independent",
