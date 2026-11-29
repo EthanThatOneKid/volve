@@ -1,162 +1,88 @@
-#%% 
+"""Logex (Logical Expressions).
 
-# EXPLORATION
-# 1. Equip pods with recursive `and` queues (test on 3 pods at once)
-# 2. Build inequality `!=` (20 != (_<10))
-# 3. Overload `or` and `not` keywords similarly to `and`
-# 4. Overload `&`, `|`, `^`, and `~` operators
-# 5. Remove `eval` usage; try a cleaner, safer method
+Logex is the base class for a tree structure of nodes similar to an AST:
+Logex - Base class for Logex objects
+And   - Composite predicate for binary AND expression (internal/branch node)
+Or    - Composite predicate for binary OR  expression (internal/branch node)
+Not   - Atomic    predicate for unary  NOT expression (internal/branch node)
+"""
 
-#%%
-class Pod:
-    def __init__(self, op, value): self.op, self.value = op, value
-    def __eq__(self, subject): 
-        return eval(f'{subject} {self.op} {self.value}')
-   
-    def __repr__(self): return f'(_ {self.op} {self.value})'
-
-class Nom:
-    def __lt__(self, other): return Pod('<', other)    
-    def __ge__(self, other): return Pod('>=', other)             
-    def __le__(self, other): return Pod('<=', other)
-    def __gt__(self, other): return Pod('>', other)
-    def __eq__(self, other): return Pod('==', other)
-    def __ne__(self, other): return Pod('!=', other)
-
-_ = Nom()
-
-#%%
-
-child = (_ < 18)
-adult = (18 < _ < 65)
-adult = (18 == _) and (_ < 65)
-
-20 == adult
+from abc import ABC, abstractmethod
 
 
-#%%
+class Logex(ABC):
+    """Logex base class"""
+    __hash__ = object.__hash__
 
-class QueryStateTracker:
-    # Use a list queue to accumulate all left-hand truthy operands in order
-    query_queue = []
+    @abstractmethod
+    def __call__(self, value: object) -> bool:
+        pass
 
-class CustomQuery:
-    def __init__(self, results):
-        self.results = results
+    @abstractmethod
+    def copy(self) -> Logex:
+        pass
 
-    def extend(self, other):
-        self.results.extend(other.results)
-        return self
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, Logex):
+            return NotImplemented
+        return self(other)
 
-    def __bool__(self):
-        # Collect every operand evaluated along the chain
-        QueryStateTracker.query_queue.append(self)
-        return True
+    def __ne__(self, other: object) -> bool:
+        if isinstance(other, Logex):
+            return NotImplemented
+        return not self(other)
 
-    def __and_keyword_fallback__(self):
-        # If there's nothing in the queue, this object wasn't part of a chain
-        if not QueryStateTracker.query_queue:
-            return self
-            
-        # The first item in the queue becomes our base accumulator (e.g., query_a)
-        base = QueryStateTracker.query_queue.pop(0)
-        
-        # Extend the base with any remaining intermediate queries in the queue (e.g., query_b)
-        while QueryStateTracker.query_queue:
-            next_query = QueryStateTracker.query_queue.pop(0)
-            if next_query is not base:
-                base.extend(next_query)
-        
-        # Finally, extend the accumulated base with the rightmost object (self / query_c)
-        if base is not self:
-            base.extend(self)
-            
-        return base
+    def __and__(self, other: Logex) -> Logex:
+        return And(self, other)
 
-    def __repr__(self):
-        # Fallback executes, collapses the state, and we return the string of the collapsed base
-        collapsed_query = self.__and_keyword_fallback__()
-        return f"CustomQuery({collapsed_query.results})"
+    def __or__(self, other: Logex) -> Logex:
+        return Or(self, other)
+
+    def __invert__(self) -> Logex:
+        return Not(self)
 
 
-# --- Execution ---
-query_a = CustomQuery([Pod('>=', 18)])
-query_b = CustomQuery([Pod('<', 65)])
+class And(Logex):
+    """Binary AND pairing of Logex objects."""
+    def __init__(self, left: Logex, right: Logex) -> None:
+        self._left, self._right = left, right
 
-# The chain evaluates cleanly without needing a manual trailing method call!
-result = (query_a and query_b)
-print(result)
+    def __call__(self, value: object) -> bool:
+        return self._left(value) and self._right(value)
 
+    def __repr__(self) -> str:
+        return f"{self._left} & {self._right}"
 
-
-
-#%%
-#--------------------------------------------
-
-class QueryStateTracker:
-    # Use a list queue to accumulate all left-hand truthy operands in order
-    query_queue = []
-
-class CustomQuery:
-    def __init__(self, results):
-        self.results = results
-
-    def extend(self, other):
-        self.results.extend(other.results)
-        return self
-
-    def __bool__(self):
-        # Collect every operand evaluated along the chain
-        QueryStateTracker.query_queue.append(self)
-        return True
-
-    def __and_keyword_fallback__(self):
-        # If there's nothing in the queue, this object wasn't part of a chain
-        if not QueryStateTracker.query_queue:
-            return self
-            
-        # The first item in the queue becomes our base accumulator (e.g., query_a)
-        base = QueryStateTracker.query_queue.pop(0)
-        
-        # Extend the base with any remaining intermediate queries in the queue (e.g., query_b)
-        while QueryStateTracker.query_queue:
-            next_query = QueryStateTracker.query_queue.pop(0)
-            if next_query is not base:
-                base.extend(next_query)
-        
-        # Finally, extend the accumulated base with the rightmost object (self / query_c)
-        if base is not self:
-            base.extend(self)
-            
-        return base
-
-    def __repr__(self):
-        # Fallback executes, collapses the state, and we return the string of the collapsed base
-        collapsed_query = self.__and_keyword_fallback__()
-        return f"CustomQuery({collapsed_query.results})"
+    def copy(self) -> Logex:
+        return And(self._left, self._right)
 
 
-# --- Execution ---
-query_a = CustomQuery(["data"])
-query_b = CustomQuery(["as"])
-query_c = CustomQuery(["code"]) 
+class Or(Logex):
+    """Binary OR pairing of Logex objects."""
+    def __init__(self, left, right) -> None:
+        self._left, self._right = left, right
 
-# The chain evaluates cleanly without needing a manual trailing method call!
-result = (query_a and query_b and query_c)
-print(result)
+    def __call__(self, value: object) -> bool:
+        return self._left(value) or self._right(value)
 
-query_d = CustomQuery(["all"])
-query_e = CustomQuery(["data"])
-query_f = CustomQuery(["shapes"])
+    def __repr__(self) -> str:
+        return f"{self._left} | {self._right}"
 
-result = (query_d and query_e and query_f)
-print(result)
+    def copy(self) -> Logex:
+        return Or(self._left, self._right)
 
 
+class Not(Logex):
+    """Unary NOT Logex object wrapper."""
+    def __init__(self, inner) -> None:
+        self._inner = inner
 
-#%%
+    def __call__(self, value: object) -> bool:
+        return not self._inner(value)
 
-False and True  # False
-A and B 
-bool(A) == False
->>> A
+    def __repr__(self) -> str:
+        return f"~{self._inner}"
+
+    def copy(self) -> Logex:
+        return Not(self._inner)
+
