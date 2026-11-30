@@ -18,3 +18,8 @@ def test_chained_pod_comparison_raises():
         18 <= _ < 65
     working_age = (_ >= 18) & (_ < 65)
     assert working_age(18) and not working_age(17) and not working_age(65)
+
+
+def test_indexpath_less_than():
+    condition = (Indexer()["v"] < 5).condition
+    assert condition(4) is True and condition(10) is False

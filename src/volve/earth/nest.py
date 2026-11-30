@@ -29,7 +29,7 @@ class IndexPath:
         return IndexPath(self.path, condition=lambda x: x != other)
     
     def __lt__(self, other):
-        return IndexPath(self.path, condition=lambda x: x > other)
+        return IndexPath(self.path, condition=lambda x: x < other)
     
     def __contains__(self, item):
         return IndexPath(self.path, condition=lambda x: item in x)
