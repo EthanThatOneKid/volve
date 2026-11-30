@@ -7,6 +7,10 @@ Or    - Composite predicate for binary OR  expression (internal/branch node)
 Not   - Atomic    predicate for unary  NOT expression (internal/branch node)
 """
 
+# Postpone annotation evaluation: methods inside `Logex` annotate with `Logex`,
+# which does not exist yet while the class body runs on Python 3.11-3.13.
+from __future__ import annotations
+
 from abc import ABC, abstractmethod
 
 

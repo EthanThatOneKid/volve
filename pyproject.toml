@@ -25,4 +25,5 @@ Issues = "https://github.com/chasemolenaar/volve/issues"
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
+testpaths = ["test"]
 
