@@ -15,8 +15,9 @@ from volve.fire.sparql import to_sparql
 _ = Nom()
 
 VALUES = [0, 1, 2, -3, 1.0, 2.5, 0.1, Decimal("1"), Decimal("0.1"), True, False, "1", "a", "b", "", 'q"\\\n}',
-          date(2026, 1, 1), date(2025, 6, 30), datetime(2026, 1, 1, 12, 30)]
-NUMBERS = [0, 1, 2, -3, 1.0, 2.5, Decimal("1.5")]
+          date(2026, 1, 1), date(2025, 6, 30), datetime(2026, 1, 1, 12, 30),
+          "a\tb", "\\u0041", 'x\n\\"', 0.2, 3]
+NUMBERS = [0, 1, 2, -3, 1.0, 2.5, Decimal("1.5"), 3, 0.1, 0.2]
 
 
 def _without_decimals(values: list) -> list:

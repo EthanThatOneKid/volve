@@ -16,6 +16,10 @@ Translator notes, each there to keep results equal to the in-memory executor:
 * AND is written with OR and NOT, because rdflib mishandles errors under ``&&``.
 * A later OPTIONAL that continues from a variable of an earlier one checks a marker,
   because SPARQL would otherwise bind the still-unbound variable to anything.
+* String constants are escaped by :func:`_string`: rdflib expands backslash-u escapes anywhere in
+  the query text, even inside a string, and turns raw tabs into spaces.
+* rdflib multiplies and divides in ``Decimal`` unless the right operand is a double, so
+  operands are cast or rearranged until floating-point maths is done in floating point.
 """
 
 from __future__ import annotations
@@ -38,6 +42,11 @@ _ERROR = "1/0"
 _NO_DATATYPE = "<urn:volve:meta:noDatatype>"  # never equal to any literal's datatype
 _DATATYPE_OF = {"boolean": XSD.boolean, "string": XSD.string, "date": XSD.date, "datetime": XSD.dateTime}
 _EDGE_MODES = ("reified", "plain")
+# A backslash is written as two codepoint escapes. Those expand to two backslashes before
+# parsing, and the expansion is not scanned again, so a following "u0041" stays literal text.
+_STRING_ESCAPES = str.maketrans({
+    "\\": "\\u005C\\u005C", '"': '\\"', "\n": "\\n", "\r": "\\r", "\t": "\\t",
+})
 
 
 @dataclass(frozen=True)
@@ -58,6 +67,11 @@ def _kind(term: str) -> str:
     and ``datatype`` is what raises.
     """
     return f'IF(isNumeric({term}), "number", STR(datatype({term})))'
+
+
+def _string(value: str) -> str:
+    """A string constant that reaches the evaluator unchanged."""
+    return f'"{value.translate(_STRING_ESCAPES)}"'
 
 
 def _chain(condition: Condition, junction: type) -> list:
@@ -278,13 +292,17 @@ class _Translator:
             guard = f"isNumeric({left}) && isNumeric({right})"
             if operand.op == "/":
                 guard += f" && {right} != 0"
-                result = f"{XSD.double.n3()}({left}) / {right}"
+                result = f"{XSD.double.n3()}({left}) / {XSD.double.n3()}({right})"
+            elif operand.op == "*":
+                # The new right operand is a double exactly when either side is one, since
+                # ``right - right`` is then 0.0. Multiplication commutes, so the swap is safe.
+                result = f"{right} * ({left} + ({right} - {right}))"
             else:
                 result = f"{left} {operand.op} {right}"
             return f"IF({guard}, {result}, {_ERROR})"
         if isinstance(operand, Expr):
             raise Untranslatable(f"cannot translate {operand!r}")
-        return Literal(operand).n3()
+        return _string(operand) if isinstance(operand, str) else Literal(operand).n3()
 
     def comparison(self, left, op: str, right) -> str:
         if isinstance(left, Variable):
