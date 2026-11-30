@@ -11,3 +11,10 @@ _ = Nom()
 def test_multidimensional_indexing():
     data = MultiDimensional({"item": [{"n": "a"}, {"n": "b"}]})
     assert data["item", :, "n"] == ["a", "b"]
+
+
+def test_chained_pod_comparison_raises():
+    with pytest.raises(TypeError, match="no truth value"):
+        18 <= _ < 65
+    working_age = (_ >= 18) & (_ < 65)
+    assert working_age(18) and not working_age(17) and not working_age(65)
