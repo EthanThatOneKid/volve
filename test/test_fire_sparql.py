@@ -208,6 +208,14 @@ def test_decimals_and_floats_compare_exactly_on_both_backends():
     assert same(u[u['age'] == Decimal("0.1"), u['name']], graph) == [("Odd",)]
 
 
+def test_an_equality_filter_starts_the_query():
+    """Otherwise rdflib enumerates every path in the graph and filters afterwards."""
+    graph = make_social()
+    query = friends(graph, 2)
+    text = to_sparql(query).text
+    assert text.index('= "Alice"') < text.index("rdf-syntax-ns#subject")
+
+
 # --- plain triples ------------------------------------------------------------------------
 
 

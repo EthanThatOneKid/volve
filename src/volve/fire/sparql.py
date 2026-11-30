@@ -70,6 +70,15 @@ def _chain(condition: Condition, junction: type) -> list:
     return [condition]
 
 
+def _only_reads(condition: Condition, variable: Variable) -> bool:
+    """True for a simple test that reads this variable's properties and nothing else."""
+    if not isinstance(condition, (Comparison, Membership)):
+        return False
+    sides = [getattr(condition, a, None) for a in ("left", "right", "expr")]
+    refs = [side for side in sides if isinstance(side, Expr)]
+    return bool(refs) and all(isinstance(r, PropertyRef) and r.variable is variable for r in refs)
+
+
 def _indent(lines: list) -> list:
     return ["  " + line for line in lines]
 
@@ -171,13 +180,45 @@ class _Translator:
         a, b, flag = self.edge_ends[rel]
         return (a, b) if flag is None else (f"IF({flag}, {b}, {a})", f"IF({flag}, {a}, {b})")
 
-    def scope(self, pattern: Pattern, bound: set, simple: bool) -> list:
-        """Triple patterns and property lookups for one scope (without its conditions)."""
+    def lookups(self, variable: Variable) -> list:
+        """OPTIONAL lookups for the properties that conditions read from a variable."""
+        lines = []
+        for key, target in self.properties.get(variable, {}).items():
+            predicate = self.vocabulary.property_iri(key).n3()
+            lines.append(f"OPTIONAL {{ {self.name(variable)} {predicate} {target} . "
+                         f"FILTER(isLiteral({target})) }}")
+        return lines
+
+    def anchor(self, pattern: Pattern, conditions: tuple) -> tuple:
+        """Pick a node that an equality filter pins down, to start the query from.
+
+        Returns ``(variable, its group, the remaining conditions)``. Without this, the
+        filter runs after every path in the graph has been enumerated.
+        """
+        for variable in pattern.nodes:
+            if variable._label is None and not self.reified:
+                continue
+            own = [c for c in conditions if _only_reads(c, variable)]
+            if not any(isinstance(c, Membership) and not c.negated
+                       or isinstance(c, Comparison) and c.op == "==" for c in own):
+                continue
+            label = NODE if variable._label is None else self.vocabulary.label_iri(variable._label.name)
+            body = [f"{self.name(variable)} a {label.n3()} .", *self.lookups(variable),
+                    *self.filters(tuple(own), {variable})]
+            rest = tuple(c for c in conditions if not any(c is used for used in own))
+            return variable, ["{", *_indent(body), "}"], rest
+        return None, [], conditions
+
+    def scope(self, pattern: Pattern, bound: set, simple: bool, anchor: Variable | None = None) -> list:
+        """Triple patterns and property lookups for one scope (without its conditions).
+
+        An ``anchor`` already has its label and properties, from :meth:`anchor`.
+        """
         lines = []
         new = [v for v in pattern.variables() if v not in bound]
         new_set = set(new)
         endpoints = {v for hop in pattern.hops for v in (hop.source, hop.target)}
-        untyped = set(new)
+        untyped = set(new) - {anchor}
 
         def type_of(node) -> list:
             if node not in untyped or node._label is None:
@@ -186,7 +227,7 @@ class _Translator:
             return [f"{{ {self.name(node)} a {self.vocabulary.label_iri(node._label.name).n3()} . }}"]
 
         for node in pattern.nodes:
-            if node in new_set and node not in endpoints:
+            if node in new_set and node not in endpoints and node is not anchor:
                 if node._label is None:
                     if not self.reified:
                         raise Untranslatable("an unlabelled node without a hop needs edges='reified'")
@@ -197,7 +238,7 @@ class _Translator:
         # large basic pattern only by how many variables are unbound, which builds
         # cartesian products (seconds instead of milliseconds on a three-hop query).
         filters = []
-        for hop in _connected(pattern.hops, bound):
+        for hop in _connected(pattern.hops, bound if anchor is None else bound | {anchor}):
             matched, kept = self.hop(hop)
             lines += matched + type_of(hop.source) + type_of(hop.target)
             filters += kept
@@ -221,10 +262,8 @@ class _Translator:
 
         # Each property is looked up in the scope that introduces its variable.
         for variable in new:
-            for key, target in self.properties.get(variable, {}).items():
-                predicate = self.vocabulary.property_iri(key).n3()
-                lines.append(f"OPTIONAL {{ {self.name(variable)} {predicate} {target} . "
-                             f"FILTER(isLiteral({target})) }}")
+            if variable is not anchor:
+                lines += self.lookups(variable)
         return lines
 
     def filters(self, conditions: tuple, bound: set) -> list:
@@ -329,8 +368,9 @@ class _Translator:
             self.name(variable)
 
         required = set(pattern.variables())
-        body = self.scope(pattern, set(), pattern.is_simple)
         early, late = split_conditions(pattern)
+        anchor, group, early = self.anchor(pattern, early)
+        body = group + self.scope(pattern, set(), pattern.is_simple, anchor)
         if pattern.optionals:
             # Filter the required matches first, so optional parts only run for survivors.
             body = ["{", *_indent(body + self.filters(early, required)), "}"]
