@@ -50,9 +50,9 @@ def test_import_is_silent_in_a_fresh_interpreter():
     assert done.stdout == "" and done.stderr == ""
 
 
-def test_the_fire_core_does_not_import_rdflib():
-    code = (f"import sys; sys.path.insert(0, {str(SRC)!r}); import volve, volve.fire; "
-            "print('rdflib' in sys.modules)")
+def test_the_fire_core_and_cypher_need_no_third_party_package():
+    code = (f"import sys; sys.path.insert(0, {str(SRC)!r}); import volve, volve.fire, volve.fire.cypher; "
+            "print('rdflib' in sys.modules or 'neo4j' in sys.modules)")
     done = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, check=True)
     assert done.stdout.strip() == "False"
 

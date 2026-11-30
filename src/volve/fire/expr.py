@@ -28,6 +28,10 @@ ALIAS_HINT = (
 _ORDERINGS = {"<": operator.lt, ">": operator.gt, "<=": operator.le, ">=": operator.ge}
 
 
+class Untranslatable(ValueError):
+    """The pattern is valid in memory but has no translation to the target language."""
+
+
 class Expr:
     """Something that has a value once variables are bound."""
 

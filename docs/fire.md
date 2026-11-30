@@ -1,8 +1,8 @@
 # FIRE: graph queries in Volve
 
-FIRE is the graph element of [specs.py](specs.py). It has an in-memory property graph, a
-pattern language taken from the Cypher sketches in [ideas.py](ideas.py), and a bridge to
-RDF and SPARQL.
+FIRE is the graph element of [specs.py](specs.py). It has an in-memory labelled property
+graph, a pattern language taken from the Cypher sketches in [ideas.py](ideas.py), a
+translation to Cypher for Neo4j, and a bridge to RDF and SPARQL.
 
 ```python
 from volve import Nom
@@ -28,6 +28,9 @@ from volve.fire.rdf import to_rdf
 from volve.fire.sparql import run_sparql, to_sparql
 run_sparql(query, to_rdf(g))   # the same rows
 print(to_sparql(query))        # the SPARQL that ran
+
+from volve.fire.cypher import to_cypher
+print(to_cypher(query, exact=False))   # Cypher; run_cypher(query, session) executes it
 ```
 
 A longer demo is [examples/fire_demo.py](../examples/fire_demo.py).
@@ -35,6 +38,7 @@ A longer demo is [examples/fire_demo.py](../examples/fire_demo.py).
 | Module | Contents | Needs |
 | --- | --- | --- |
 | `volve.fire` | graph, patterns, in-memory executor | nothing |
+| `volve.fire.cypher` | translation to Cypher; running and loading on Neo4j | nothing to translate; the Neo4j driver (`volve[neo4j]`) to connect |
 | `volve.fire.rdf` | RDF import and export, Turtle, JSON-LD | rdflib |
 | `volve.fire.sparql` | translation to SPARQL, execution | rdflib |
 | `volve.fire.experimental.provenance` | named graphs per source | rdflib |
@@ -150,6 +154,90 @@ that case returns no rows.
 
 Tests: [test_fire_optional.py](../test/test_fire_optional.py).
 
+## Cypher and Neo4j
+
+The in-memory graph is a labelled property graph with Cypher-like semantics.
+`volve.fire.cypher` runs the same patterns in a real database.
+
+```python
+import neo4j
+from volve.fire.cypher import load, read_graph, run_cypher, to_cypher
+
+with neo4j.GraphDatabase.driver(uri, auth=auth) as driver, driver.session() as session:
+    load(g, session)                  # one transaction; refuses node or edge ids already present
+    rows = run_cypher(query, session) # the same rows as query()
+    copy = read_graph(session)        # the whole database as a Volve graph
+```
+
+**The whole query runs in the database:** `MATCH`, `WHERE`, `OPTIONAL MATCH`,
+`EXISTS { }`, aggregation, `DISTINCT`, `ORDER BY`, `SKIP` and `LIMIT`. This differs from
+the SPARQL path, so here the comparison tests cover grouping and ordering too.
+
+| Pattern | Cypher |
+| --- | --- |
+| hops, `p & q` | comma-separated paths in one `MATCH` |
+| conditions | `WHERE`; every value is a parameter |
+| `+q` | `OPTIONAL MATCH ... WHERE` |
+| condition on an optional variable | `WITH * WHERE`, so it filters the joined rows |
+| `~q`, `q.exists()` | `NOT (EXISTS { MATCH ... })` |
+| `simple()` | `n0 <> n1` for each pair |
+
+**Exact and plain.** By default (`exact=True`) rows come back exactly as in memory, which
+needs extra sorting. `exact=False` writes plainer Cypher and lets the database choose the
+order of unordered results, including which rows a `LIMIT` keeps. With the default, a
+query that returns, groups or collects many rows sorts every match in the database; use
+`exact=False` for large results.
+
+**Existing databases** work: nodes and edges without a Volve id use the database's element
+id, and list properties are returned as lists. `read_graph` refuses list properties.
+
+### Where Neo4j differs from FIRE
+
+Checked against Neo4j 2026.10.2. With `run_cypher` the translation makes the database
+behave like FIRE. If you write Cypher by hand, expect the middle column.
+
+| Expression | Neo4j | FIRE |
+| --- | --- | --- |
+| `7 / 2` | `3` | `3.5` |
+| `1 / 0` | error (floats give infinity) | null |
+| `'a' + 1` | `'a1'` | null |
+| `null IN []` | `false` | unknown |
+| `ORDER BY` over mixed kinds | dates, strings, booleans, numbers | booleans, numbers, strings, dates |
+
+Two differences remain:
+
+* `min` and `max` over values of different kinds return a value in Neo4j and raise in
+  memory.
+* Integers are 64-bit in Neo4j and unlimited in memory; overflow is an error there.
+
+Not translatable: `Decimal` values (Neo4j has no decimal type), integers beyond 64 bits,
+timezone-aware datetimes, arbitrary Python Pods, `min`/`max`/`sum` of a node or edge, and
+names containing a backslash (Neo4j expands `\uXXXX` even inside quoted names, which
+would let a name inject Cypher).
+
+Tested with Neo4j 2026.10.2 and 5.26.34, and drivers 6.4.1 and 5.28.0. Other Cypher
+databases have not been tried.
+
+### GQL
+
+GQL is the ISO standard graph query language (ISO/IEC 39075:2024). **Volve does not
+support it.** The matching core (`MATCH`, `OPTIONAL MATCH`, `WHERE`, `EXISTS { }`,
+`RETURN`, `ORDER BY`) is shared, but the Cypher written here also uses `WITH`,
+`x IN $list`, `toFloat`, `elementId`, `startNode`, `endNode`, `type` and `collect`, which
+the [open GQL grammar](https://github.com/opengql/grammar) does not provide in that form.
+A GQL dialect would also need to ask for `DIFFERENT EDGES` explicitly, because vendors
+disagree on the default, and to turn an empty `sum` into 0, since GQL gives null.
+
+### Performance
+
+Random graphs on Neo4j 2026.10.2 in Docker, warm plan cache, 3 hops, counting matches.
+
+| Graph (nodes / edges) | Query | In memory | Neo4j |
+| --- | --- | --- | --- |
+| 1000 / 3000 | undirected, from one named node | 4 ms | 3 ms |
+| 20000 / 60000 | undirected, from one named node | 85 ms | 13 ms |
+| 20000 / 60000 | directed, no filter (539081 matches) | 11 s | 0.23 s |
+
 ## RDF mapping
 
 ### Edge properties: the property-graph and RDF mismatch
@@ -261,7 +349,8 @@ Measured on random graphs, Windows, Python 3.11. Treat these as orders of magnit
 | 200 / 600 | 3 hops, directed, no filter (5279 matches) | 43 ms | 23 s |
 
 SPARQL here is for interoperability, not speed. The translator starts a query from a node
-pinned by `==` or membership; without one, rdflib enumerates every path.
+pinned by `==` or membership; without one, rdflib enumerates every path. For speed on
+large graphs, use Neo4j.
 
 ## Syntax questions from ideas.py
 
@@ -325,26 +414,36 @@ Interfaces here may change.
 
 * Variable-length paths, shortest path, path values, union of patterns.
 * `WITH`-style pipelines, filtering on aggregates, arithmetic over aggregates.
+* Reading Cypher text: patterns translate to Cypher, not the other way round.
+* List properties in the graph itself, which labelled property graphs normally allow.
+* GQL, and Cypher databases other than Neo4j.
 * Nested optional parts; `exists` over optional variables.
 * Create, update and delete through patterns; removal from a graph.
 * Multi-valued properties, language tags, timezones, nested values.
 * Attribute syntax, and any integration with the WATER (relational) element.
 * Query planning: the in-memory matcher uses label sizes only, and SPARQL performance
   depends on rdflib.
-* A real database backend. There is no external endpoint support: `run_sparql` takes an
-  rdflib graph.
+* A SPARQL endpoint: `run_sparql` takes an rdflib graph.
 
 ## Tests
 
 ```bash
-pip install -e ".[shacl]" pytest
+pip install -e ".[shacl,neo4j]" pytest
 pytest
 ```
 
-Without the `shacl` extra the SHACL tests are skipped.
+Without the `shacl` extra the SHACL tests are skipped. The Neo4j tests also need a
+**disposable** database, which they erase, and are skipped without one:
+
+```bash
+docker run -d --rm -p 127.0.0.1:7687:7687 -e NEO4J_AUTH=neo4j/volve-test-only neo4j:community
+VOLVE_NEO4J_TEST_URI=bolt://127.0.0.1:7687 VOLVE_NEO4J_TEST_PASSWORD=volve-test-only pytest
+```
 
 [test_fire_sparql.py](../test/test_fire_sparql.py) includes a differential test: random
 graphs with missing and mixed-type values, and random patterns with optional parts,
 negations and arithmetic, must give identical rows from both backends.
+[test_fire_cypher.py](../test/test_fire_cypher.py) does the same against Neo4j, with
+random selections, aggregates, ordering and limits as well.
 [test_fire_matching.py](../test/test_fire_matching.py) checks the matcher against a
 brute-force definition.

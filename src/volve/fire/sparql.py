@@ -28,7 +28,7 @@ from rdflib.namespace import RDF, XSD
 
 from . import values
 from .expr import (AllOf, AnyOf, Arithmetic, Comparison, Condition, Exists, Expr, IsBound, Membership, Negation,
-                   Opaque, PropertyRef, Variable)
+                   Opaque, PropertyRef, Untranslatable, Variable)
 from .graph import Edge, Graph, freeze_properties
 from .pattern import Hop, Pattern, Rel, split_conditions
 from .project import project
@@ -38,10 +38,6 @@ _ERROR = "1/0"
 _NO_DATATYPE = "<urn:volve:meta:noDatatype>"  # never equal to any literal's datatype
 _DATATYPE_OF = {"boolean": XSD.boolean, "string": XSD.string, "date": XSD.date, "datetime": XSD.dateTime}
 _EDGE_MODES = ("reified", "plain")
-
-
-class Untranslatable(ValueError):
-    """The pattern is valid in memory but has no SPARQL translation."""
 
 
 @dataclass(frozen=True)

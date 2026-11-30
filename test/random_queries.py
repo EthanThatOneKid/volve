@@ -9,7 +9,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from volve import Nom
-from volve.fire import Graph, Label, NodeVar, Pattern, Rel
+from volve.fire import Graph, Label, NodeVar, Pattern, Rel, avg, collect, count, max_, min_, sum_
 from volve.fire.sparql import to_sparql
 
 _ = Nom()
@@ -19,16 +19,22 @@ VALUES = [0, 1, 2, -3, 1.0, 2.5, 0.1, Decimal("1"), Decimal("0.1"), True, False,
 NUMBERS = [0, 1, 2, -3, 1.0, 2.5, Decimal("1.5")]
 
 
-def random_graph(rng: random.Random, parallel: bool = True) -> Graph:
+def _without_decimals(values: list) -> list:
+    """Neo4j has no decimal type."""
+    return [v for v in values if not isinstance(v, Decimal)]
+
+
+def random_graph(rng: random.Random, parallel: bool = True, values: list = VALUES,
+                 numbers: list = NUMBERS) -> Graph:
     g = Graph()
     names = [f"n{i}" for i in range(rng.choice([1, 2, 3, 4, 4, 5, 5]))]
     for name in names:
         labels = rng.choice([(), ("A",), ("B",), ("A", "B"), ("A", "B"), ("A",)])
         properties = {}
         if rng.random() < 0.8:
-            properties["v"] = rng.choice(VALUES)
+            properties["v"] = rng.choice(values)
         if rng.random() < 0.7:
-            properties["w"] = rng.choice(NUMBERS)
+            properties["w"] = rng.choice(numbers)
         g.add_node(name, labels, properties)
     seen = set()
     for _edge in range(rng.choice([0, 2, 4, 5, 6, 7, 8, 9])):
@@ -36,14 +42,16 @@ def random_graph(rng: random.Random, parallel: bool = True) -> Graph:
         if not parallel and (source, type, target) in seen:
             continue
         seen.add((source, type, target))
-        properties = {"k": rng.choice(VALUES)} if parallel and rng.random() < 0.6 else {}
+        properties = {"k": rng.choice(values)} if parallel and rng.random() < 0.6 else {}
         g.add_edge(source, type, target, properties)
     return g
 
 
 class Builder:
-    def __init__(self, rng: random.Random, edge_properties: bool) -> None:
+    def __init__(self, rng: random.Random, edge_properties: bool, values: list = VALUES,
+                 numbers: list = NUMBERS) -> None:
         self.rng, self.edge_properties = rng, edge_properties
+        self.values, self.numbers = values, numbers
 
     def variable(self) -> NodeVar:
         label = self.rng.choice([None, None, None, "A", "B"])
@@ -76,7 +84,7 @@ class Builder:
     def number(self, nodes: list):
         node = self.rng.choice(nodes)
         operator = self.rng.choice("+-*/")
-        other = self.rng.choice([self.rng.choice(nodes)["w"], self.rng.choice(NUMBERS)])
+        other = self.rng.choice([self.rng.choice(nodes)["w"], self.rng.choice(self.numbers)])
         left = node[self.rng.choice("vw")]
         if operator == "+":
             return left + other
@@ -98,7 +106,7 @@ class Builder:
         compare = {"==": lambda a, b: a == b, "!=": lambda a, b: a != b, "<": lambda a, b: a < b,
                    "<=": lambda a, b: a <= b, ">": lambda a, b: a > b, ">=": lambda a, b: a >= b}[op]
         if kind == "constant":
-            return compare(prop, rng.choice(VALUES))
+            return compare(prop, rng.choice(self.values))
         if kind == "property":
             return compare(prop, other[rng.choice("vw")])
         if kind == "node":
@@ -106,12 +114,12 @@ class Builder:
         if kind == "bound":
             return prop == None if rng.random() < 0.5 else prop != None  # noqa: E711
         if kind == "member":
-            options = set(rng.sample(VALUES, rng.randint(0, 3)))
+            options = set(rng.sample(self.values, rng.randint(0, 3)))
             return prop == options if rng.random() < 0.5 else prop != options
         if kind == "arithmetic":
-            return compare(self.number(nodes), rng.choice(NUMBERS))
+            return compare(self.number(nodes), rng.choice(self.numbers))
         if kind == "pod":
-            pod = (_ > rng.choice(NUMBERS)) & ~(_ >= rng.choice(NUMBERS)) | (_ < rng.choice(VALUES))
+            pod = (_ > rng.choice(self.numbers)) & ~(_ >= rng.choice(self.numbers)) | (_ < rng.choice(self.values))
             return prop == pod if rng.random() < 0.5 else prop != pod
         sub, sub_nodes, sub_rels = self.path([node], rng.randint(1, 2))
         if rng.random() < 0.7:
@@ -158,16 +166,76 @@ class Builder:
         return pattern
 
 
-def random_case(seed: int, plain: bool = False):
-    """A (graph, pattern) pair that passes validation (and, if ``plain``, translates)."""
+def random_projection(rng: random.Random, pattern: Pattern) -> Pattern:
+    """Random columns, grouping, DISTINCT, ordering and limits.
+
+    Aggregates that need one kind of value read ``w``, which only holds numbers.
+    """
+    variables = pattern.all_variables()
+    nodes = [v for v in variables if not isinstance(v, Rel)]
+    rels = [v for v in variables if isinstance(v, Rel)]
+
+    def column():
+        choices = [lambda: rng.choice(nodes)[rng.choice("vw")], lambda: rng.choice(nodes),
+                   lambda: rng.choice(nodes)["w"] * 2, lambda: rng.choice(nodes)["v"]]
+        if rels:
+            choices += [lambda: rng.choice(rels), lambda: rng.choice(rels)["k"]]
+        return rng.choice(choices)()
+
+    def aggregate():
+        node = rng.choice(nodes)
+        choices = [lambda: count(), lambda: count(node), lambda: count(node["v"](_)), lambda: collect(node["v"]),
+                   lambda: collect(node["v"](_)), lambda: collect(node), lambda: sum_(node["w"]),
+                   lambda: avg(node["w"]), lambda: min_(node["w"]), lambda: max_(node["w"]),
+                   lambda: sum_(node["w"] * node["w"])]
+        if rels:
+            rel = rng.choice(rels)
+            choices += [lambda: collect(rel), lambda: count(rel)]
+        return rng.choice(choices)()
+
+    mode = rng.choice(["none", "plain", "plain", "distinct", "aggregate", "aggregate", "aggregate"])
+    columns = [] if mode == "none" else [column() for _i in range(rng.randint(0 if mode == "aggregate" else 1, 2))]
+    if mode == "aggregate":
+        columns += [aggregate() for _i in range(rng.randint(1, 2))]
+    if columns:
+        if rng.random() < 0.5:
+            pattern = pattern.select({f"c{i}": expr for i, expr in enumerate(columns)})
+        else:
+            pattern = pattern.select(*columns)
+    if mode == "distinct":
+        pattern = pattern.distinct()
+    for _key in range(rng.choice([0, 0, 1, 2])):
+        if mode in ("distinct", "aggregate"):
+            expr = rng.choice(columns)
+            if mode == "aggregate" and rng.random() < 0.3:
+                expr = aggregate()
+        else:
+            expr = column()
+        pattern = pattern.order_by(-expr if rng.random() < 0.5 else +expr)
+    if rng.random() < 0.25:
+        pattern = pattern[rng.randint(0, 2):rng.choice([None, 1, 3, 5])]
+    return pattern
+
+
+def random_case(seed: int, plain: bool = False, target: str = "sparql"):
+    """A (graph, pattern) pair that passes validation and suits the target.
+
+    SPARQL cases have no selection (projection is shared Python code there). Cypher
+    cases do, because the database performs it.
+    """
     rng = random.Random(seed)
-    graph = random_graph(rng, parallel=not plain)
+    values, numbers = VALUES, NUMBERS
+    if target == "cypher":
+        values, numbers = _without_decimals(VALUES), _without_decimals(NUMBERS)
+    graph = random_graph(rng, parallel=not plain, values=values, numbers=numbers)
     while True:
-        pattern = Builder(rng, edge_properties=not plain).pattern()
+        pattern = Builder(rng, not plain, values, numbers).pattern()
         try:
+            if target == "cypher":
+                pattern = random_projection(rng, pattern)
             pattern.validate()
             if plain:
                 to_sparql(pattern, edges="plain")  # some shapes need rdf:Statements
-        except ValueError:
+        except (TypeError, ValueError):
             continue
         return graph, pattern
