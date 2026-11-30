@@ -5,7 +5,7 @@ The whole query runs in the database: matching, grouping, DISTINCT, ordering and
 ::
 
     load(graph, session)                 # copy a Volve graph into the database
-    run_cypher(pattern, session)         # the same rows as pattern.run(graph)
+    run_cypher(pattern, session)         # rows as pattern.run(graph); see docs/fire.md
     print(to_cypher(pattern))            # needs no database
 
 This module imports nothing from Neo4j: pass it a session from the official driver
@@ -20,7 +20,8 @@ division, division by zero and arithmetic on non-numbers give null, null is not 
 empty list, and values of different kinds sort booleans, numbers, strings, dates.
 
 Nodes and edges written by :func:`load` keep their Volve id in the ``_volve_id``
-property. Elsewhere the database's element id is used.
+property, and a node with an explicit IRI keeps it in ``_volve_iri``. Queries cannot
+read either name as a property. Elsewhere the database's element id is used.
 """
 
 from __future__ import annotations
@@ -37,6 +38,8 @@ from .pattern import Pattern, Rel, contains_aggregate, split_conditions
 from .project import Match
 
 ID = "_volve_id"
+IRI = "_volve_iri"
+_OWN_KEYS = (ID, IRI)  # Volve's bookkeeping, not properties of the graph
 _INT64 = range(-(2 ** 63), 2 ** 63)
 _NUMBER = ("INTEGER NOT NULL", "FLOAT NOT NULL")
 # The order FIRE sorts kinds in (volve.fire.values).
@@ -117,6 +120,8 @@ class _Translator:
 
     def value(self, operand) -> str:
         if isinstance(operand, PropertyRef):
+            if operand.name in _OWN_KEYS:
+                raise Untranslatable(f"{operand.name!r} is reserved for Volve's own use in Neo4j")
             return f"{self.name(operand.variable)}.{quote(operand.name)}"
         if isinstance(operand, Variable):
             return self.name(operand)
@@ -349,7 +354,8 @@ def _python(value):
     if isinstance(value, list):
         return [_python(item) for item in value]
     if hasattr(value, "labels"):  # before the dict test: driver nodes are mappings too
-        return Node(value.get(ID) or value.element_id, frozenset(value.labels), _properties(value))
+        id = value.get(ID) or value.element_id
+        return Node(id, frozenset(value.labels), _properties(value), value.get(IRI))
     if isinstance(value, dict):  # an edge, as built by `element`
         relationship = value["edge"]
         return Edge(relationship.get(ID) or relationship.element_id, relationship.type,
@@ -363,14 +369,15 @@ def _python(value):
 
 def _properties(element) -> Mapping:
     # List properties, common in existing databases, are returned as lists.
-    return MappingProxyType({key: _python(item) for key, item in element.items() if key != ID})
+    return MappingProxyType({key: _python(item) for key, item in element.items() if key not in _OWN_KEYS})
 
 
 def run_cypher(pattern: Pattern, session, exact: bool = True) -> list:
     """Run a pattern in the database.
 
-    With ``exact`` (the default) rows are the same as ``pattern.run(graph)`` gives. See
-    :func:`to_cypher` for the alternative.
+    With ``exact`` (the default) rows are the same as ``pattern.run(graph)`` gives, apart
+    from the differences listed in docs/fire.md. See :func:`to_cypher` for the
+    alternative.
     """
     query = to_cypher(pattern, exact)
     rows = [[_python(record[column]) for column in query.columns] for record in session.run(query.text, query.parameters)]
@@ -387,9 +394,13 @@ def run_cypher(pattern: Pattern, session, exact: bool = True) -> list:
 
 
 def _stored(element) -> dict:
-    if ID in element.properties:
-        raise ValueError(f"{ID!r} is reserved for Volve ids")
-    return {ID: element.id, **{key: _database_value(value) for key, value in element.properties.items()}}
+    for key in _OWN_KEYS:
+        if key in element.properties:
+            raise ValueError(f"{key!r} is reserved for Volve's own use")
+    own = {ID: element.id}
+    if isinstance(element, Node) and element.iri:
+        own[IRI] = element.iri
+    return {**own, **{key: _database_value(value) for key, value in element.properties.items()}}
 
 
 def load(graph: Graph, session) -> None:
@@ -438,7 +449,7 @@ def read_graph(session) -> Graph:
     graph = Graph()
     for record in session.run(f"MATCH (n) RETURN n ORDER BY {_identity('n')}"):
         node = _python(record["n"])
-        graph.add_node(node.id, sorted(node.labels), node.properties)
+        graph.add_node(node.id, sorted(node.labels), node.properties, iri=node.iri)
     query = (f"MATCH (a)-[r]->(b) RETURN r AS edge, {_identity('a')} AS source, {_identity('b')} AS target "
              f"ORDER BY {_identity('r')}")
     for record in session.run(query):

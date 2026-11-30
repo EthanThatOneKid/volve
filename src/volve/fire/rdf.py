@@ -15,6 +15,7 @@ JSON-LD where outbound requests matter.
 from __future__ import annotations
 
 import re
+import threading
 import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -42,6 +43,11 @@ _DATATYPES = {None, XSD.string, XSD.boolean, XSD.decimal, XSD.double, XSD.float,
               XSD.nonPositiveInteger, XSD.negativeInteger, XSD.unsignedLong, XSD.unsignedInt, XSD.unsignedShort,
               XSD.unsignedByte}
 
+# Parts of a lexical form that rdflib's Python values cannot hold.
+_DATE_TIMEZONE = re.compile(r"(?:Z|[+-]\d\d:\d\d)\s*$")
+_TOO_PRECISE = re.compile(r"\.\d{6}\d*[1-9]")
+_PARSING = threading.Lock()  # `loads` changes an rdflib setting while it parses
+
 
 def _checked(iri: str) -> URIRef:
     if not _ANY_IRI.fullmatch(iri):
@@ -57,6 +63,9 @@ class Vocabulary:
     that already is an IRI (http, https, urn, mailto, tag, did, file) is used as is.
     Anything else is percent-encoded and appended to ``vocab`` (``base`` for node ids,
     ``edges`` for edge ids).
+
+    Two names never share an IRI: a name or id that would be read back as a different one
+    (``urn:volve:vocab:K`` for ``K``, say) is refused.
     """
 
     base: str = "urn:volve:node:"
@@ -77,15 +86,27 @@ class Vocabulary:
 
     # names -> IRIs
 
-    def _term(self, name: str, mapping: Mapping[str, str]) -> URIRef:
+    def _iri(self, name: str, mapping: Mapping[str, str]) -> URIRef:
         if name in mapping:
-            term = URIRef(mapping[name])
-        elif _NAMED_IRI.fullmatch(name):
-            term = URIRef(name)
-        else:
-            term = URIRef(self.vocab + quote(name, safe=""))
+            return URIRef(mapping[name])
+        if _NAMED_IRI.fullmatch(name):
+            return URIRef(name)
+        return URIRef(self.vocab + quote(name, safe=""))
+
+    def _read(self, term: URIRef, mapping: Mapping[str, str]) -> str:
+        """The name that import gives this IRI."""
+        for name, iri in mapping.items():
+            if URIRef(iri) == term:
+                return name
+        return unquote(term[len(self.vocab):]) if term.startswith(self.vocab) else str(term)
+
+    def _term(self, name: str, mapping: Mapping[str, str]) -> URIRef:
+        term = self._iri(name, mapping)
         if term in _RESERVED:
             raise ValueError(f"{name!r} maps to {term}, which Volve reserves")
+        other = self._read(term, mapping)
+        if other != name:
+            raise ValueError(f"the names {name!r} and {other!r} would both become {term}; use {other!r}")
         return term
 
     def label_iri(self, name: str) -> URIRef:
@@ -100,12 +121,10 @@ class Vocabulary:
     # IRIs -> names
 
     def _name(self, term: URIRef, mapping: Mapping[str, str]) -> str:
-        for name, iri in mapping.items():
-            if URIRef(iri) == term:
-                return name
-        name = unquote(term[len(self.vocab):]) if term.startswith(self.vocab) else str(term)
-        if self._term(name, mapping) != term:
+        name = self._read(term, mapping)
+        if self._iri(name, mapping) != term:
             raise ValueError(f"{term} has no name that maps back to it; add it to the Vocabulary")
+        self._term(name, mapping)  # refuses reserved IRIs
         return name
 
     def label_name(self, term: URIRef) -> str:
@@ -125,13 +144,21 @@ class Vocabulary:
             return BNode(id[2:])
         return URIRef(id) if _NAMED_IRI.fullmatch(id) else URIRef(prefix + quote(id, safe=""))
 
+    def _own_term(self, what: str, id: str, prefix: str):
+        """The term for an id, refusing an id that would be read back as another."""
+        term = self._identity(id, prefix)
+        other = self._id(term, prefix)
+        if other != id:
+            raise ValueError(f"the {what} ids {id!r} and {other!r} would both become {term}; use {other!r}")
+        return term
+
     def node_term(self, node: Node):
-        return _checked(node.iri) if node.iri else self._identity(node.id, self.base)
+        return _checked(node.iri) if node.iri else self._own_term("node", node.id, self.base)
 
     def edge_term(self, id: str, scope: str | None = None):
         if scope is not None:
             return URIRef(f"{self.edges}{quote(scope, safe='')}/{quote(id, safe='')}")
-        return self._identity(id, self.edges)
+        return self._own_term("edge", id, self.edges)
 
     def _id(self, term, prefix: str) -> str:
         if isinstance(term, BNode):
@@ -166,7 +193,8 @@ def to_rdf(graph: Graph, vocabulary: Vocabulary | None = None, *, into: rdflib.G
         used.add(term)
         terms[node.id] = term
         out.add((term, RDF.type, NODE))
-        if term != vocabulary._identity(node.id, vocabulary.base):
+        default = vocabulary._identity(node.id, vocabulary.base)
+        if term != default or vocabulary._id(term, vocabulary.base) != node.id:
             out.add((term, NODE_ID, Literal(node.id)))
         for label in sorted(node.labels):
             out.add((term, RDF.type, vocabulary.label_iri(label)))
@@ -197,6 +225,10 @@ def scalar(literal: Literal):
         raise ValueError(f"unsupported datatype: {literal.datatype}")
     if literal.datatype in (None, XSD.string):
         return str(literal)
+    if literal.datatype == XSD.date and _DATE_TIMEZONE.search(literal):
+        raise ValueError(f"dates with a timezone are not supported: {literal.n3()}")
+    if literal.datatype == XSD.dateTime and _TOO_PRECISE.search(literal):
+        raise ValueError(f"datetimes finer than a microsecond are not supported: {literal.n3()}")
     value = literal.toPython()
     if literal.ill_typed or isinstance(value, Literal):
         raise ValueError(f"ill-typed literal: {literal.n3()}")
@@ -251,7 +283,12 @@ def from_rdf(source: rdflib.Graph, vocabulary: Vocabulary | None = None) -> Grap
 
     Literal-valued triples become properties, resource-valued triples become edges and
     ``rdf:type`` becomes a label. A reified statement adds identity and properties to
-    its triple; a statement whose triple is not asserted is skipped with a warning.
+    its triple; a statement whose triple is not asserted is skipped with a warning, and
+    one about a property or ``rdf:type`` triple is refused.
+
+    rdflib trims a date's timezone and the digits of a time past the sixth while it
+    parses. :func:`loads` parses without that, so that both are refused. A graph you
+    parsed yourself has already lost them unless ``rdflib.NORMALIZE_LITERALS`` was False.
     """
     vocabulary = vocabulary or Vocabulary()
     statements: dict = {}
@@ -264,6 +301,10 @@ def from_rdf(source: rdflib.Graph, vocabulary: Vocabulary | None = None) -> Grap
         if triple not in source:
             warnings.warn(f"statement {statement} describes a triple that is not asserted; skipped", stacklevel=2)
             continue
+        subject, predicate, value = triple
+        if subject in reifications or predicate in _RESERVED or isinstance(value, Literal):
+            raise ValueError(f"statement {statement} annotates a triple that is not a relationship "
+                             f"({subject} {predicate} {value}); only relationships can carry statement properties")
         statements.setdefault(triple, []).append(statement)
 
     resources: set = set()
@@ -308,4 +349,12 @@ def dumps(graph: Graph, format: str = "turtle", vocabulary: Vocabulary | None = 
 
 
 def loads(text: str, format: str = "turtle", vocabulary: Vocabulary | None = None) -> Graph:
-    return from_rdf(rdflib.Graph().parse(data=text, format=format), vocabulary)
+    """Parse ``text`` and import it, keeping every literal as it was written."""
+    with _PARSING:
+        previous = rdflib.NORMALIZE_LITERALS
+        rdflib.NORMALIZE_LITERALS = False
+        try:
+            parsed = rdflib.Graph().parse(data=text, format=format)
+        finally:
+            rdflib.NORMALIZE_LITERALS = previous
+    return from_rdf(parsed, vocabulary)
