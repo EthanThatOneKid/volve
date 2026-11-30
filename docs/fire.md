@@ -141,7 +141,8 @@ bare labels.
 4. A part that continues from a variable an earlier part left null matches nothing.
 
 Not supported: an optional part nested inside another, a projection inside a part, and
-`~p` or `exists` that refers to a variable from an optional part.
+`~p` or `exists` that refers to a variable from an optional part. In any query, an edge
+variable can appear in only one hop.
 
 One difference from Cypher: the sketch's query that *begins* with `OPTIONAL MATCH`
 returns a row of nulls when nothing matches. FIRE needs at least one required node, so
@@ -189,6 +190,7 @@ e:k1 a rdf:Statement ; rdf:subject n:a ; rdf:predicate v:KNOWS ; rdf:object n:b 
   `file` IRI is used as it is.
 * `Vocabulary(labels=..., relations=..., properties=...)` maps short names to existing
   ontologies, for example `{'knows': 'http://xmlns.com/foaf/0.1/knows'}`.
+* Blank node labels are not preserved by serialisation, so `_:` ids change on a round trip.
 * A node with an explicit `iri` keeps its Volve id in `urn:volve:meta:id`.
 * `urn:volve:meta:Node` marks Volve nodes, so a node with no other triple survives.
 * Literals use XSD types (`integer`, `double`, `decimal`, `boolean`, `date`,

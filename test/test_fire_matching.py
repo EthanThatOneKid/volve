@@ -187,6 +187,36 @@ def test_an_edge_variable_cannot_be_reused():
         x[r:]()[r:]()
 
 
+@pytest.mark.parametrize("build", [
+    lambda x, y, z, r: x[r:](y)[y[r:](z).exists()],
+    lambda x, y, z, r: x[r:](y)[~y[r:](z)],
+    lambda x, y, z, r: x[r:](y)[+y[r:](z)],
+    lambda x, y, z, r: x[+x[r:](y), +x[r:](z)],
+])
+def test_an_edge_variable_cannot_be_reused_in_another_scope(social, build):
+    """Regression: the two backends returned different rows for this."""
+    User = social.label("User")
+    with pytest.raises(ValueError, match="only one hop"):
+        build(User(), User(), User(), Rel("FRIENDS_WITH"))()
+
+
+def test_one_exists_condition_may_be_used_twice(social):
+    User = social.label("User")
+    u = User()
+    has_friend = u[Rel("FRIENDS_WITH"):](User).exists()
+    query = u[(has_friend & (u['age'] > 40)) | (has_friend & (u['age'] < 30)), u['name'], +u['name']]
+    assert query() == [("Bob",), ("Carol",), ("Erin",)]
+
+
+def test_a_list_filter_keeps_values_of_different_kinds_apart():
+    """Regression: converting the list to a set merged 1 and True."""
+    g = Graph()
+    g.add_node("bool", "N", {"x": True})
+    g.add_node("int", "N", {"x": 1})
+    u = g.label("N")[{'x': [1, True]}]
+    assert ids(u[u]) == [("bool",), ("int",)]
+
+
 # --- cycles -------------------------------------------------------------------------------
 
 

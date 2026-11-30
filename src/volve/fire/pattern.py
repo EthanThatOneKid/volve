@@ -16,7 +16,7 @@ from dataclasses import dataclass, replace
 from ..air.logex import Logex
 from ..air.nom import Nom
 from .expr import (ALIAS_HINT, Aggregate, AllOf, AnyOf, Arithmetic, Condition, Distinct, Exists, Expr,
-                   Negation, OrderKey, PropertyRef, Variable, compare, require_condition)
+                   Membership, Negation, OrderKey, PropertyRef, Variable, compare, require_condition)
 from .graph import Graph
 
 _DIRECTIONS = ("out", "in", "any")
@@ -59,7 +59,8 @@ def _filter(variable: Variable, key: str, expected) -> Condition:
     if not isinstance(key, str):
         raise TypeError(f"filter keys are property names, got {key!r}")
     if isinstance(expected, (list, tuple)):
-        expected = set(expected)
+        # Not via set(), which would merge 1 and True.
+        return Membership(PropertyRef(variable, key), tuple(expected), negated=False)
     if isinstance(expected, dict):
         raise TypeError("nested dict filters are not supported")
     return compare(PropertyRef(variable, key), "==", expected)
@@ -216,6 +217,21 @@ def split_conditions(pattern) -> tuple:
     for condition in pattern.conditions:
         (late if condition_variables(condition, everything) - required else early).append(condition)
     return tuple(early), tuple(late)
+
+
+def _hops_in(part):
+    """Every hop of a pattern or condition, including optional and exists parts."""
+    if isinstance(part, Pattern):
+        yield from part.hops
+        for inner in (*part.optionals, *part.conditions):
+            yield from _hops_in(inner)
+    elif isinstance(part, (AllOf, AnyOf)):
+        yield from _hops_in(part._left)
+        yield from _hops_in(part._right)
+    elif isinstance(part, Negation):
+        yield from _hops_in(part._inner)
+    elif isinstance(part, Exists):
+        yield from _hops_in(part.pattern)
 
 
 def contains_aggregate(expr) -> bool:
@@ -414,6 +430,10 @@ class Pattern:
 
     def validate(self) -> None:
         """Reject patterns whose meaning would be unclear, before any backend runs them."""
+        hops = _unique(_hops_in(self))
+        if len(_unique(hop.rel for hop in hops)) != len(hops):
+            raise ValueError("an edge variable can appear in only one hop, "
+                             "counting hops inside optional and exists parts")
         required = set(self.variables())
         visible = set(required)
         for part in self.optionals:
