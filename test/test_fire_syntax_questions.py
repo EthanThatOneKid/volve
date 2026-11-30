@@ -87,6 +87,11 @@ def test_resolved_set_unpacking_is_replaced_by_collect(User):
     assert u['FRIENDS_WITH':](f)[collect(f['name'])]() == [(['Bob', 'Carol'],)]
 
 
+def test_resolved_builtin_sum_is_replaced_by_sum_(User):
+    with pytest.raises(TypeError, match="collect"):
+        sum(User()['age'])
+
+
 def test_resolved_len_is_replaced_by_count(User):
     with pytest.raises(TypeError):
         len(User())

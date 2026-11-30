@@ -50,6 +50,13 @@ def test_import_is_silent_in_a_fresh_interpreter():
     assert done.stdout == "" and done.stderr == ""
 
 
+def test_the_fire_core_does_not_import_rdflib():
+    code = (f"import sys; sys.path.insert(0, {str(SRC)!r}); import volve, volve.fire; "
+            "print('rdflib' in sys.modules)")
+    done = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, check=True)
+    assert done.stdout.strip() == "False"
+
+
 def test_no_relative_import_escapes_the_package():
     for path in (SRC / "volve").rglob("*.py"):
         if ".".join(path.relative_to(SRC).with_suffix("").parts) in SCRATCH_MODULES:

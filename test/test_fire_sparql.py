@@ -1,6 +1,8 @@
 """Volve pattern -> SPARQL -> the same results as the in-memory executor."""
 
+import operator
 from decimal import Decimal
+from functools import reduce
 
 import pytest
 import rdflib
@@ -214,6 +216,15 @@ def test_an_equality_filter_starts_the_query():
     query = friends(graph, 2)
     text = to_sparql(query).text
     assert text.index('= "Alice"') < text.index("rdf-syntax-ns#subject")
+
+
+def test_long_condition_chains_do_not_overflow_rdflibs_parser():
+    graph = make_social()
+    u = graph.label("User")()
+    any_of = reduce(operator.or_, [u['age'] == age for age in range(60)])
+    all_of = reduce(operator.and_, [u['age'] != age for age in range(100, 160)])
+    assert same(u[any_of, all_of, u['name'], +u['name']], graph) == [
+        ("Alice",), ("Bob",), ("Carol",), ("Dave",), ("Erin",)]
 
 
 # --- plain triples ------------------------------------------------------------------------

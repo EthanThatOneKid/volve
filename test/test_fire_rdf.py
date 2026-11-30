@@ -117,6 +117,9 @@ def test_unmapped_iris_become_full_names():
     ('<urn:a> <urn:p> "P1D"^^<http://www.w3.org/2001/XMLSchema#duration> .', "unsupported datatype"),
     ('<urn:a> <urn:p> "2026-01-01T00:00:00Z"^^<http://www.w3.org/2001/XMLSchema#dateTime> .', "timezone"),
     ('<ex:a> <urn:p> "x" .', "no node id"),
+    ('@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> . <urn:a> <urn:k> <urn:b> . '
+     '<urn:s> a rdf:Statement ; rdf:subject <urn:a> ; rdf:predicate <urn:k> ; rdf:object <urn:b> ; '
+     '<urn:source> <urn:a> .', "links to a resource"),
 ])
 @pytest.mark.filterwarnings("ignore::UserWarning")
 def test_import_refuses_what_it_cannot_represent(turtle, message):
