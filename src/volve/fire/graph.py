@@ -9,7 +9,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from types import MappingProxyType
 
-from .values import distinct_key
+from .values import distinct_key, plain
 
 SCALAR_TYPES = (bool, int, float, Decimal, str, date, datetime)
 
@@ -30,14 +30,16 @@ def freeze_properties(properties: Mapping[str, object] | None) -> Mapping[str, o
         _check_name("a property key", key)
         if value is None:
             continue
+        try:
+            value = plain(value)
+        except ValueError as error:
+            raise ValueError(f"property {key!r}: {error}") from None
         if not isinstance(value, SCALAR_TYPES):
             raise TypeError(f"property {key!r}: {type(value).__name__} values are not supported (scalars only)")
         if isinstance(value, float) and not math.isfinite(value):
             raise ValueError(f"property {key!r}: NaN and infinity are not supported")
         if isinstance(value, Decimal) and not value.is_finite():
             raise ValueError(f"property {key!r}: NaN and infinity are not supported")
-        if isinstance(value, datetime) and value.utcoffset() is not None:
-            raise ValueError(f"property {key!r}: timezone-aware datetimes are not supported yet")
         result[key] = value
     return MappingProxyType(result)
 

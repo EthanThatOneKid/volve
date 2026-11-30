@@ -11,6 +11,43 @@ from decimal import Decimal
 _KIND_ORDER = ("boolean", "number", "string", "date", "datetime", "node", "edge", "list")
 
 
+def plain(value: object) -> object:
+    """A scalar as the exact built-in type that FIRE stores and compares.
+
+    Subclasses (``str`` and ``int`` enums, NumPy scalars, pandas Timestamps) become their
+    base type, so that every backend sees the same value. Raises ``ValueError`` for a
+    value that no backend could hold exactly. Anything else is returned unchanged.
+    """
+    dtype = getattr(value, "dtype", None)
+    if type(value).__module__ == "numpy" and dtype is not None and dtype.kind in "biuf" and dtype.itemsize <= 8:
+        value = value.item()  # without importing NumPy, which the core does not need
+    if isinstance(value, datetime):
+        if value != value:  # pandas NaT, which claims to be a datetime
+            raise ValueError("NaT (a missing time) is not a value; use None")
+        if value.utcoffset() is not None:
+            raise ValueError("timezone-aware datetimes are not supported yet")
+        if getattr(value, "nanosecond", 0):
+            raise ValueError("datetimes finer than a microsecond are not supported")
+        if type(value) is datetime:
+            return value
+        return datetime(value.year, value.month, value.day, value.hour, value.minute, value.second, value.microsecond)
+    if isinstance(value, date):
+        return value if type(value) is date else date(value.year, value.month, value.day)
+    if isinstance(value, str):
+        text = str.__str__(value)  # not str(value): a str enum would give "Name.MEMBER"
+        try:
+            text.encode("utf-8")
+        except UnicodeEncodeError:
+            raise ValueError("strings with unpaired surrogate characters are not supported") from None
+        return text
+    for base in (bool, int, float, Decimal):
+        if isinstance(value, base):
+            if type(value) is base:
+                return value
+            return int.__int__(value) if base is int else base(value)
+    return value
+
+
 def kind(value: object) -> str:
     # bool before int, and datetime before date: each is a subclass of the other.
     if isinstance(value, bool):

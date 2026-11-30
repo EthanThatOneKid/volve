@@ -237,6 +237,32 @@ def _hops_in(part):
         yield from _hops_in(part.pattern)
 
 
+def _exists_in(condition) -> list:
+    """The sub-patterns a condition tests for, not looking inside them."""
+    if isinstance(condition, (AllOf, AnyOf)):
+        return _exists_in(condition._left) + _exists_in(condition._right)
+    if isinstance(condition, Negation):
+        return _exists_in(condition._inner)
+    return [condition.pattern] if isinstance(condition, Exists) else []
+
+
+def _check_edge_scopes(pattern, outer: tuple = ()) -> None:
+    """An edge variable is bound in one scope only, even when a hop object is reused.
+
+    Binding it again in an optional part or an exists sub-pattern (as in ``p[+p]``) has
+    no agreed meaning across the backends.
+    """
+    scopes = (pattern, *pattern.optionals)
+    bound = (*outer, *(hop.rel for part in scopes for hop in part.hops))
+    if len(_unique(bound)) != len(bound):
+        raise ValueError("an edge variable can appear in only one hop, counting hops inside optional and "
+                         "exists parts; to repeat a pattern, build it again")
+    for part in scopes:
+        for condition in part.conditions:
+            for sub in _exists_in(condition):
+                _check_edge_scopes(sub, bound)
+
+
 def contains_aggregate(expr) -> bool:
     if isinstance(expr, Aggregate):
         return True
@@ -437,6 +463,7 @@ class Pattern:
         if len(_unique(hop.rel for hop in hops)) != len(hops):
             raise ValueError("an edge variable can appear in only one hop, "
                              "counting hops inside optional and exists parts")
+        _check_edge_scopes(self)
         required = set(self.variables())
         visible = set(required)
         for part in self.optionals:

@@ -150,6 +150,7 @@ class PropertyRef(Expr):
 
 
 def _operand(value):
+    value = values.plain(value)
     if isinstance(value, Expr):
         if isinstance(value, (Aggregate, Distinct, Variable)):
             raise TypeError(f"{value!r} cannot be used in arithmetic")
@@ -387,6 +388,7 @@ class Membership(Condition):
     """``x == {a, b}``: x is one of the values."""
 
     def __init__(self, expr: Expr, options: tuple, negated: bool) -> None:
+        options = tuple(values.plain(option) for option in options)
         for option in options:
             if not isinstance(option, SCALAR_TYPES):
                 raise TypeError(f"membership options must be scalar values, got {option!r}")
@@ -435,6 +437,7 @@ def compare(left: Expr, op: str, right) -> Condition:
     """Lower a Python comparison on an expression into a condition."""
     from .pattern import Label
 
+    right = values.plain(right)
     if isinstance(left, (Aggregate, Distinct)):
         raise TypeError(f"{left!r} cannot be used in a condition (filtering on aggregates is not supported)")
     equality = op in ("==", "!=")
