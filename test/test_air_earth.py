@@ -86,9 +86,12 @@ def test_quirk_agex_without_wildcards_is_false():
     assert (Agex([1, 2]) == [1, 2]) is False
 
 
-def test_quirk_chained_pod_comparison_drops_the_lower_bound():
-    # Python expands `18 <= _ < 65` to `(18 <= _) and (_ < 65)`; the first Pod is truthy.
-    assert repr(18 <= _ < 65) == "(_ < 65)"
+def test_chained_pod_comparison_raises():
+    # Python expands `18 <= _ < 65` to `(18 <= _) and (_ < 65)`, asking the first Pod for its truth.
+    with pytest.raises(TypeError, match="no truth value"):
+        18 <= _ < 65
+    working_age = (_ >= 18) & (_ < 65)
+    assert working_age(18) and not working_age(17) and not working_age(65)
 
 
 def test_quirk_nom_equality_is_a_plain_bool():
