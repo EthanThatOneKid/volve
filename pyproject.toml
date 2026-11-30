@@ -23,6 +23,12 @@ classifiers = [
 license = "MIT"
 license-files = ["LICEN[CS]E*"]
 
+[project.optional-dependencies]
+# Experimental SHACL validation (volve.fire.experimental.shacl). pySHACL is the RDFLib
+# project's SHACL implementation, so Volve does not maintain its own. Optional, so that
+# rdflib stays the only new required dependency.
+shacl = ["pyshacl>=0.30"]
+
 [project.urls]
 Homepage = "https://github.com/chasemolenaar/volve/"
 Issues = "https://github.com/chasemolenaar/volve/issues"

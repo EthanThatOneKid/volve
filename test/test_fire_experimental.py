@@ -1,12 +1,13 @@
-"""EXPERIMENTAL features: named-graph provenance and the SHACL subset."""
+"""EXPERIMENTAL features: named-graph provenance. SHACL is in test_fire_shacl.py."""
+
+import sys
 
 import pytest
 import rdflib
 
 from volve.fire import Graph, Label, count
 from volve.fire.experimental.provenance import Provenance
-from volve.fire.experimental.shacl import UnsupportedShape, validate
-from volve.fire.rdf import to_rdf
+from volve.fire.experimental.shacl import validate
 
 HR, CRM = "http://example.org/source/hr", "http://example.org/source/crm"
 
@@ -76,46 +77,7 @@ def test_a_source_cannot_be_added_twice(store):
     assert store.run(p[count()], HR) == [(2,)]
 
 
-SHAPES = """
-@prefix sh: <http://www.w3.org/ns/shacl#> . @prefix v: <urn:volve:vocab:> .
-@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
-<urn:shape:Person> a sh:NodeShape ; sh:targetClass v:Person ;
-  sh:property [ sh:path v:name ; sh:minCount 1 ; sh:maxCount 1 ; sh:datatype xsd:string ] ,
-              [ sh:path v:age ; sh:datatype xsd:integer ] ,
-              [ sh:path v:KNOWS ; sh:class v:Person ; sh:maxCount 1 ] .
-"""
-
-
-def shapes(text: str = SHAPES) -> rdflib.Graph:
-    return rdflib.Graph().parse(data=text, format="turtle")
-
-
-def test_conforming_data():
-    assert validate(to_rdf(source([("ann", "bo")], {"ann": 30})), shapes()) == []
-
-
-def test_each_constraint_reports_a_violation():
-    g = Graph()
-    g.add_node("ann", "Person", {"age": "thirty"})
-    g.add_node("bo", "Person", {"name": "bo"})
-    g.add_node("rock")
-    g.add_edge("bo", "KNOWS", "ann")
-    g.add_edge("bo", "KNOWS", "rock")
-    found = {(str(v.focus).rsplit(":", 1)[1], v.constraint) for v in validate(to_rdf(g), shapes())}
-    assert found == {("ann", "minCount"), ("ann", "datatype"), ("bo", "maxCount"), ("bo", "class")}
-
-
-@pytest.mark.parametrize("change", [
-    ("sh:datatype xsd:integer", "sh:pattern \"[0-9]+\""),
-    ("sh:datatype xsd:integer", "sh:minInclusive 0"),
-    ("sh:targetClass v:Person ;", ""),
-    ("sh:targetClass v:Person ;", "sh:targetNode <urn:volve:node:ann> ;"),
-    ("a sh:NodeShape ;", ""),
-    ("sh:path v:age", "sh:path [ sh:inversePath v:KNOWS ]"),
-    ("sh:minCount 1", "sh:minCount \"one\""),
-])
-def test_unsupported_shapes_raise_instead_of_passing(change):
-    old, new = change
-    assert old in SHAPES
-    with pytest.raises(UnsupportedShape):
-        validate(to_rdf(source([("ann", "bo")])), shapes(SHAPES.replace(old, new)))
+def test_shacl_without_pyshacl_says_how_to_install_it(monkeypatch):
+    monkeypatch.setitem(sys.modules, "pyshacl", None)  # makes `import pyshacl` fail
+    with pytest.raises(ImportError, match=r"volve\[shacl\]"):
+        validate(Graph(), "")
