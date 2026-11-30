@@ -3,7 +3,11 @@ name = "volve"
 version = "0.0.1"
 dependencies = [
   "numpy",
-  "pandas"
+  "pandas",
+  # Semantic Web support (volve.fire.rdf / volve.fire.sparql): RDF terms, Turtle and
+  # JSON-LD parsing and serialisation, and a SPARQL 1.1 engine, so Volve does not
+  # have to write its own. Pure Python. The tests pass on 7.0.0, 7.1.4 and 7.6.0.
+  "rdflib>=7.0",
 ]
 authors = [
   { name="Chase Molenaar", email="chasemolenaar@gmail.com" },
@@ -26,4 +30,6 @@ Issues = "https://github.com/chasemolenaar/volve/issues"
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["test"]
+# Deprecation notices raised inside rdflib's own parsers.
+filterwarnings = ["ignore::DeprecationWarning:rdflib.*"]
 

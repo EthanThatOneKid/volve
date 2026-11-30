@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 
 from .graph import Edge, Graph, Node
-from .pattern import Hop, NodeVar, Pattern, condition_variables
+from .pattern import Hop, NodeVar, Pattern, condition_variables, split_conditions
 from .project import project
 
 
@@ -113,14 +113,9 @@ def match_scope(pattern: Pattern, env: Env, simple: bool, conditions: tuple | No
 
 def run(graph: Graph, pattern: Pattern) -> list:
     pattern.validate()
-    required = set(pattern.variables())
-    everything = set(pattern.all_variables())
     # Conditions that mention an optional variable can only run after the optional parts.
-    early, late = [], []
-    for condition in pattern.conditions:
-        (late if condition_variables(condition, everything) - required else early).append(condition)
-
-    envs = list(match_scope(pattern, Env(graph), pattern.is_simple, tuple(early)))
+    early, late = split_conditions(pattern)
+    envs = list(match_scope(pattern, Env(graph), pattern.is_simple, early))
     for part in pattern.optionals:
         extended = []
         for env in envs:

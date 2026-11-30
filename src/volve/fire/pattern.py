@@ -208,6 +208,16 @@ def condition_variables(condition: Condition, visible: set) -> set:
     return found
 
 
+def split_conditions(pattern) -> tuple:
+    """``(early, late)``: late conditions mention an optional variable, so run after them."""
+    required = set(pattern.variables())
+    everything = set(pattern.all_variables())
+    early, late = [], []
+    for condition in pattern.conditions:
+        (late if condition_variables(condition, everything) - required else early).append(condition)
+    return tuple(early), tuple(late)
+
+
 def contains_aggregate(expr) -> bool:
     if isinstance(expr, Aggregate):
         return True

@@ -33,20 +33,14 @@ def kind(value: object) -> str:
     raise TypeError(f"unsupported value: {value!r}")
 
 
-def promote(left, right):
-    """Numeric promotion as in XPath: if either side is a float, compare as floats."""
-    if isinstance(left, float) or isinstance(right, float):
-        return float(left), float(right)
-    return left, right
-
-
 def equals(left: object, right: object) -> bool | None:
+    """Numbers compare exactly, as in Python and rdflib: ``Decimal('0.1') != 0.1``.
+    (XPath would first convert the decimal to a float.)
+    """
     if left is None or right is None:
         return None
     if kind(left) != kind(right):
         return False
-    if kind(left) == "number":
-        left, right = promote(left, right)
     return left == right
 
 
@@ -55,8 +49,6 @@ def ordered(compare, left: object, right: object) -> bool | None:
         return None
     if kind(left) != kind(right) or kind(left) in ("node", "edge", "list"):
         return None
-    if kind(left) == "number":
-        left, right = promote(left, right)
     return compare(left, right)
 
 
@@ -66,7 +58,9 @@ def arithmetic(op: str, left: object, right: object):
         return None
     if op == "/":
         return None if right == 0 else float(left) / float(right)
-    left, right = promote(left, right)
+    # Python cannot mix Decimal and float, so a float on either side makes both floats.
+    if isinstance(left, float) or isinstance(right, float):
+        left, right = float(left), float(right)
     if op == "+":
         return left + right
     if op == "-":

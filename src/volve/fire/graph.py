@@ -20,7 +20,7 @@ def _check_name(kind: str, name: object) -> str:
     return name
 
 
-def _freeze_properties(properties: Mapping[str, object] | None) -> Mapping[str, object]:
+def freeze_properties(properties: Mapping[str, object] | None) -> Mapping[str, object]:
     """Validate property values. ``None`` means "absent", as in Cypher.
 
     Only single scalar values are allowed so that every graph has a faithful RDF form.
@@ -111,7 +111,7 @@ class Graph:
             raise ValueError(f"node {id!r} already exists")
         names = (labels,) if isinstance(labels, str) else tuple(labels)
         labelset = frozenset(_check_name("a label", name) for name in names)
-        node = Node(id, labelset, _freeze_properties(properties), iri)
+        node = Node(id, labelset, freeze_properties(properties), iri)
         self._nodes[id] = node
         for label in sorted(labelset):
             self._by_label.setdefault(label, []).append(id)
@@ -131,7 +131,7 @@ class Graph:
             id = f"e{self._next_edge}"
         elif id in self._edges:
             raise ValueError(f"edge {id!r} already exists")
-        edge = Edge(_check_name("an edge id", id), type, source_id, target_id, _freeze_properties(properties))
+        edge = Edge(_check_name("an edge id", id), type, source_id, target_id, freeze_properties(properties))
         self._edges[edge.id] = edge
         self._by_type.setdefault(type, []).append(edge.id)
         self._out.setdefault((source_id, type), []).append(edge.id)
