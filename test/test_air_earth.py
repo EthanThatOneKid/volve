@@ -108,8 +108,10 @@ def test_quirk_multidimensional_ignores_path_conditions():
     assert data["item", :, Indexer()["v"] == 50] == [1, 50]
 
 
-def test_quirk_tuple_in_key_list_is_appended_twice():
-    assert MultiDimensional({"a": {"b": 1}, "c": 2})[[("a", "b"), "c"]] == [1, None, 2]
+def test_tuple_in_key_list_gives_one_result():
+    data = MultiDimensional({"a": {"b": 1}, "c": 2})
+    assert data[[("a", "b"), "c"]] == [1, 2]
+    assert data[[("a", "missing"), Indexer()["a", "b"]]] == [None, 1]
 
 
 def test_quirk_slicing_a_dict_raises():

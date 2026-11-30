@@ -64,7 +64,7 @@ class MultiDimensional:
                         results.append(None)
                         
                 # Indexer Deep Indexing Path
-                if isinstance(h, IndexPath):
+                elif isinstance(h, IndexPath):
                     try:
                         sub_result = self._recursive_getitem(data, h.path)
                         results.append(self._recursive_getitem(sub_result, tuple(tail)))
