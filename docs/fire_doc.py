@@ -23,8 +23,10 @@ PROPERTIES
 # Property values are single scalars:
 # bool, int, float, Decimal, str, date, datetime (without a timezone)
 # None means absent
-# Lists, maps, NaN, infinity and timezone-aware datetimes are refused
+# Lists, maps, NaN, infinity, NaT, unpaired surrogates and timezone-aware datetimes
+# are refused (aware datetimes as query constants too)
 # So that every graph has a faithful RDF form
+# Subclasses (str and int enums, NumPy scalars, pandas Timestamps) become their base type
 # Nodes and edges are immutable
 # TODO: update and delete
 
@@ -68,6 +70,7 @@ r = Rel('ORDERS')
 x[r:](y)         <=>  (x)-[r:ORDERS]->(y)
 r['quantity']    <=>  r.quantity
 # An edge variable can appear in only one hop
+# So a pattern cannot be reused inside itself, as in p[+p]: build it again
 
 JOINS
 p & q            <=>  comma-separated paths in one MATCH

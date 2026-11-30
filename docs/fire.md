@@ -25,7 +25,7 @@ from volve.fire.cypher import load, read_graph, run_cypher, to_cypher
 
 with neo4j.GraphDatabase.driver(uri, auth=auth) as driver, driver.session() as session:
     load(g, session)                  # one transaction; refuses node or edge ids already present
-    rows = run_cypher(query, session) # the same rows as query()
+    rows = run_cypher(query, session) # as query(), apart from the differences listed below
     copy = read_graph(session)        # the whole database as a Volve graph
 ```
 
@@ -42,10 +42,11 @@ the SPARQL path, so here the comparison tests cover grouping and ordering too.
 | `~q`, `q.exists()` | `NOT (EXISTS { MATCH ... })` |
 | `simple()` | `n0 <> n1` for each pair |
 
-**Exact and plain.** By default (`exact=True`) rows come back exactly as in memory, which
-needs extra sorting. `exact=False` writes plainer Cypher and lets the database choose the
-order of unordered results, including which rows a `LIMIT` keeps. With the default, a
-query that returns, groups or collects many rows sorts every match in the database; use
+**Exact and plain.** By default (`exact=True`) rows come back in the order the in-memory
+executor gives, which needs extra sorting. `exact=False` writes plainer Cypher and lets the
+database choose the order of unordered results, including which rows a `LIMIT` keeps and
+which of two equal values (`1` and `1.0`) stands for a group. With the default, a query
+that returns, groups or collects many rows sorts every match in the database; use
 `exact=False` for large results.
 
 **Existing databases** work: nodes and edges without a Volve id use the database's element
@@ -53,8 +54,9 @@ id, and list properties are returned as lists. `read_graph` refuses list propert
 
 ### Where Neo4j differs from FIRE
 
-Checked against Neo4j 2026.10.2. With `run_cypher` the translation makes the database
-behave like FIRE. If you write Cypher by hand, expect the middle column.
+Checked against Neo4j 2026.10.2. For the expressions in this table, `run_cypher` writes the
+query so that the database behaves like FIRE. If you write Cypher by hand, expect the middle
+column.
 
 | Expression | Neo4j | FIRE |
 | --- | --- | --- |
@@ -64,16 +66,26 @@ behave like FIRE. If you write Cypher by hand, expect the middle column.
 | `null IN []` | `false` | unknown |
 | `ORDER BY` over mixed kinds | dates, strings, booleans, numbers | booleans, numbers, strings, dates |
 
-Two differences remain:
+These differences remain, with `run_cypher` too:
 
 * `least` and `greatest` (Cypher's `min` and `max`) over values of different kinds return a
   value in Neo4j and raise in memory.
-* Integers are 64-bit in Neo4j and unlimited in memory; overflow is an error there.
+* Integers are 64-bit in Neo4j and unlimited in memory. A longer constant or stored value
+  is refused, arithmetic that overflows is an error, and a `total` past 64 bits comes back
+  as an approximate float.
+* `total` and `avg` of floats: memory adds exactly (`math.fsum`), Neo4j one value at a
+  time, so results can differ in the last digits, or more (`1e16 + 1.0 + 1.0`). Where the
+  sum overflows, memory raises `OverflowError` and Neo4j returns infinity.
+* `<`, `<=`, `>` and `>=` on stored strings compare UTF-16 code units in Neo4j, so
+  characters above U+FFFF compare differently. `ORDER BY`, `least` and `greatest` agree.
+* Arithmetic that overflows to infinity can then give NaN (`inf - inf`), which `least`
+  and `greatest` treat differently.
 
 Not translatable: `Decimal` values (Neo4j has no decimal type), integers beyond 64 bits,
-timezone-aware datetimes, arbitrary Python Pods, `least`/`greatest`/`total` of a node or edge, and
-names containing a backslash (Neo4j expands `\uXXXX` even inside quoted names, which
-would let a name inject Cypher).
+arbitrary Python Pods, `least`/`greatest`/`total` of a node or edge, the property names
+`_volve_id` and `_volve_iri` (Volve keeps its ids and node IRIs there), and names
+containing a backslash (Neo4j expands `\uXXXX` even inside quoted names, which would let a
+name inject Cypher).
 
 Tested with Neo4j 2026.10.2 and 5.26.34, and drivers 6.4.1 and 5.28.0. Other Cypher
 databases have not been tried.
@@ -140,6 +152,8 @@ e:k1 a rdf:Statement ; rdf:subject n:a ; rdf:predicate v:KNOWS ; rdf:object n:b 
   ontologies, for example `{'knows': 'http://xmlns.com/foaf/0.1/knows'}`.
 * Blank node labels are not preserved by serialisation, so `_:` ids change on a round trip.
 * A node with an explicit `iri` keeps its Volve id in `urn:volve:meta:id`.
+* Two names or ids never share an IRI. A spelling that would be read back as another is
+  refused: `urn:volve:vocab:K` where `K` means the same IRI.
 * `urn:volve:meta:Node` marks Volve nodes, so a node with no other triple survives.
 * Literals use XSD types (`integer`, `double`, `decimal`, `boolean`, `date`,
   `dateTime`; strings are plain).
@@ -149,8 +163,14 @@ e:k1 a rdf:Statement ; rdf:subject n:a ; rdf:predicate v:KNOWS ; rdf:object n:b 
 `from_rdf` / `loads` turn literals into properties, resource objects into edges, and
 `rdf:type` into labels. It **refuses**, rather than silently losing, multi-valued
 properties, language tags, other datatypes, ill-typed literals, statements that link to
-resources, and IRIs it could not write back. A statement whose triple is not asserted is
-skipped with a warning.
+resources, statements about a property or `rdf:type` triple, dates with a timezone, times
+finer than a microsecond, and IRIs it could not write back. A statement whose triple is not
+asserted is skipped with a warning.
+
+rdflib trims a date's timezone and the extra digits while it parses. `loads` parses without
+that, so that they are refused; `from_rdf` cannot see them in a graph you parsed yourself,
+unless `rdflib.NORMALIZE_LITERALS` was False. `loads` changes that global setting while it
+parses, so rdflib parsing on another thread at that moment keeps literals as written too.
 
 Parsing JSON-LD can fetch remote `@context` URLs. Take care with untrusted input.
 
@@ -162,9 +182,11 @@ evaluates the query.
 
 **Division of work.** SPARQL finds the matches. Selection, grouping, `DISTINCT`,
 ordering and limits are then applied by the same Python code the in-memory executor
-uses. This guarantees identical rows, and it means the tests compare two independent
-*matchers*, not two independent aggregators. Against a remote endpoint it would transfer
-every match.
+uses, so the tests compare two independent *matchers*, not two independent aggregators.
+Against a remote endpoint it would transfer every match.
+
+**Known limit.** rdflib multiplies integers and decimals to 28 digits, so a longer integer
+product is rounded there, while memory keeps integers exact.
 
 | Pattern | SPARQL |
 | --- | --- |
@@ -197,6 +219,11 @@ roundabout than a conforming engine would need.
    group.
 6. The parser overflows on deeply nested expressions: AND/OR chains are flattened. Very
    deeply nested conditions can still hit Python's recursion limit.
+7. `\uXXXX` is expanded across the whole query, inside strings too: a backslash in a string
+   is written `\u005C\u005C`.
+8. Raw tabs in the query become spaces: a tab in a string is written `\t`.
+9. `*` and `/` are computed in `Decimal` unless the right operand is a double: operands are
+   cast or rearranged.
 
 ### Performance
 
@@ -219,7 +246,7 @@ Interfaces here may change.
 * **Provenance** (`experimental/provenance.py`): one named graph per source, "which
   source asserted this fact", and queries per source or over the union. An edge asserted
   by two sources is two edges in the union. Sources that disagree on a property make the
-  union query raise.
+  union query raise. `add` stores all of a graph or nothing.
 * **SHACL** (`experimental/shacl.py`): a thin wrapper over
   [pySHACL](https://github.com/RDFLib/pySHACL), installed with
   `pip install "volve[shacl]"`. Shapes see the RDF encoding above; edge properties can be
@@ -262,4 +289,5 @@ negations and arithmetic, must give identical rows from both backends.
 [test_fire_cypher.py](../test/test_fire_cypher.py) does the same against Neo4j, with
 random selections, aggregates, ordering and limits as well.
 [test_fire_matching.py](../test/test_fire_matching.py) checks the matcher against a
-brute-force definition.
+brute-force definition. [test_fire_regressions.py](../test/test_fire_regressions.py) pins
+bugs found after the first version.
