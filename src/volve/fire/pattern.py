@@ -66,10 +66,12 @@ def _filter(variable: Variable, key: str, expected) -> Condition:
 
 
 class NodeVar(Variable):
+    # Attributes are private so that `x.name`, which the sketches use for a property,
+    # raises instead of returning something about the variable itself.
     def __init__(self, label: Label | None = None, name: str | None = None, filters: dict | None = None) -> None:
-        self.label, self.name = label, name
-        self.graph = None if label is None else label.graph
-        self.filters = tuple(_filter(self, k, v) for k, v in (filters or {}).items())
+        self._label, self._name = label, name
+        self._graph = None if label is None else label.graph
+        self._filters = tuple(_filter(self, k, v) for k, v in (filters or {}).items())
 
     def __getitem__(self, item):
         if isinstance(item, str):
@@ -90,7 +92,7 @@ class NodeVar(Variable):
         raise TypeError("negate a condition or a pattern, not a variable")
 
     def __repr__(self) -> str:
-        return self.name or (f"{self.label.name}()" if self.label else "()")
+        return self._name or (f"{self._label.name}()" if self._label else "()")
 
 
 class Rel(Variable):
@@ -99,8 +101,8 @@ class Rel(Variable):
     def __init__(self, type: str, filters: dict | None = None, name: str | None = None) -> None:
         if not isinstance(type, str) or not type:
             raise TypeError("a relationship type is a non-empty string")
-        self.type, self.name = type, name
-        self.filters = tuple(_filter(self, k, v) for k, v in (filters or {}).items())
+        self._type, self._name = type, name
+        self._filters = tuple(_filter(self, k, v) for k, v in (filters or {}).items())
 
     def __getitem__(self, item):
         if isinstance(item, str):
@@ -108,7 +110,7 @@ class Rel(Variable):
         raise TypeError("an edge variable only supports property access: r['name']")
 
     def __repr__(self) -> str:
-        return self.name or f"Rel({self.type!r})"
+        return self._name or f"Rel({self._type!r})"
 
 
 def _hop_spec(item: slice):
@@ -150,7 +152,7 @@ class PendingHop:
         return self.source._add_hop(Hop(self.source.tail, self.rel, target, self.direction))
 
     def _incomplete(self, *args):
-        raise TypeError(f"the hop {self.rel.type!r} needs a target: x[{self.rel.type!r}](y). "
+        raise TypeError(f"the hop {self.rel._type!r} needs a target: x[{self.rel._type!r}](y). "
                         "To read a property, index a variable rather than a pattern.")
 
     __getitem__ = __iter__ = __bool__ = __eq__ = __ne__ = _incomplete
@@ -235,7 +237,7 @@ class Pattern:
 
     @staticmethod
     def starting_at(variable: NodeVar) -> Pattern:
-        return Pattern(nodes=(variable,), conditions=variable.filters, tail=variable, graph=variable.graph)
+        return Pattern(nodes=(variable,), conditions=variable._filters, tail=variable, graph=variable._graph)
 
     def variables(self) -> tuple:
         """Node variables then edge variables of the required part, in order of appearance."""
@@ -259,9 +261,9 @@ class Pattern:
         if any(existing.rel is hop.rel for existing in self.hops):
             raise ValueError("an edge variable can appear in only one hop")
         new_node = not any(node is hop.target for node in self.nodes)
-        conditions = (*self.conditions, *(hop.target.filters if new_node else ()), *hop.rel.filters)
+        conditions = (*self.conditions, *(hop.target._filters if new_node else ()), *hop.rel._filters)
         return replace(self, nodes=_unique((*self.nodes, hop.target)), hops=(*self.hops, hop),
-                       conditions=conditions, tail=hop.target, graph=_same_graph(self.graph, hop.target.graph))
+                       conditions=conditions, tail=hop.target, graph=_same_graph(self.graph, hop.target._graph))
 
     def where(self, *conditions: Condition) -> Pattern:
         return replace(self, conditions=(*self.conditions, *(require_condition(c) for c in conditions)))
@@ -448,7 +450,7 @@ class Pattern:
 
     def __repr__(self) -> str:
         arrows = {"out": ("-", "->"), "in": ("<-", "-"), "any": ("-", "-")}
-        parts = [f"({h.source!r}){arrows[h.direction][0]}[{h.rel.type}]{arrows[h.direction][1]}({h.target!r})"
+        parts = [f"({h.source!r}){arrows[h.direction][0]}[{h.rel._type}]{arrows[h.direction][1]}({h.target!r})"
                  for h in self.hops] or [f"({node!r})" for node in self.nodes]
         return f"Pattern({', '.join(parts)})"
 

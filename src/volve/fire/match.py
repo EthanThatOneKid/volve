@@ -31,11 +31,11 @@ class Env(dict):
 
 
 def _candidates(graph: Graph, variable: NodeVar) -> list[Node]:
-    return graph.nodes(None if variable.label is None else variable.label.name)
+    return graph.nodes(None if variable._label is None else variable._label.name)
 
 
 def _fits(variable: NodeVar, node: Node, env: Env, nodes: tuple, simple: bool) -> bool:
-    if variable.label is not None and variable.label.name not in node.labels:
+    if variable._label is not None and variable._label.name not in node.labels:
         return False
     if simple:
         return not any(other is not variable and other in env and env[other].id == node.id for other in nodes)
@@ -51,10 +51,10 @@ def _steps(env: Env, hop: Hop) -> Iterator[tuple[Edge, NodeVar, str]]:
         direction = "in" if direction == "out" else "out"
     node_id = env[near].id
     if direction in ("out", "any"):
-        for edge in env.graph.outgoing(node_id, hop.rel.type):
+        for edge in env.graph.outgoing(node_id, hop.rel._type):
             yield edge, far, edge.target
     if direction in ("in", "any"):
-        for edge in env.graph.incoming(node_id, hop.rel.type):
+        for edge in env.graph.incoming(node_id, hop.rel._type):
             if direction == "any" and edge.source == edge.target:
                 continue  # an undirected hop matches a self-loop once
             yield edge, far, edge.source
