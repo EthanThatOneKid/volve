@@ -67,6 +67,8 @@ def _filter(variable: Variable, key: str, expected) -> Condition:
 
 
 class NodeVar(Variable):
+    """A node variable. Indexing reads a property or starts a hop."""
+
     # Attributes are private so that `x.name`, which the sketches use for a property,
     # raises instead of returning something about the variable itself.
     def __init__(self, label: Label | None = None, name: str | None = None, filters: dict | None = None) -> None:
@@ -128,6 +130,7 @@ def _hop_spec(item: slice):
 
 @dataclass(frozen=True, eq=False)
 class Hop:
+    """One relationship step between two node variables."""
     source: NodeVar
     rel: Rel
     target: NodeVar

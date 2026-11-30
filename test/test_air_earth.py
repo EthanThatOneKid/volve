@@ -1,7 +1,8 @@
 """Characterization tests: pin what AIR and EARTH do today so later changes cannot move it.
 
-Some assertions pin behaviour that looks unintended. Those live in tests named ``test_quirk_*``
-and are listed in RESEARCH.md. Change them deliberately, together with the code.
+Some assertions pin behaviour that looks unintended. Those live in tests named ``test_quirk_*``.
+Change them deliberately, together with the code.
+Also observed, not pinned: ``'x' in Indexer()['v']`` is always true, and ``o`` is unhashable.
 """
 
 import pytest

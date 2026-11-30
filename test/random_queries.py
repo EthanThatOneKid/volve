@@ -9,7 +9,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from volve import Nom
-from volve.fire import Graph, Label, NodeVar, Pattern, Rel, avg, collect, count, max_, min_, sum_
+from volve.fire import Graph, Label, NodeVar, Pattern, Rel, avg, collect, count, greatest, least, total
 from volve.fire.sparql import to_sparql
 
 _ = Nom()
@@ -185,9 +185,9 @@ def random_projection(rng: random.Random, pattern: Pattern) -> Pattern:
     def aggregate():
         node = rng.choice(nodes)
         choices = [lambda: count(), lambda: count(node), lambda: count(node["v"](_)), lambda: collect(node["v"]),
-                   lambda: collect(node["v"](_)), lambda: collect(node), lambda: sum_(node["w"]),
-                   lambda: avg(node["w"]), lambda: min_(node["w"]), lambda: max_(node["w"]),
-                   lambda: sum_(node["w"] * node["w"])]
+                   lambda: collect(node["v"](_)), lambda: collect(node), lambda: total(node["w"]),
+                   lambda: avg(node["w"]), lambda: least(node["w"]), lambda: greatest(node["w"]),
+                   lambda: total(node["w"] * node["w"])]
         if rels:
             rel = rng.choice(rels)
             choices += [lambda: collect(rel), lambda: count(rel)]

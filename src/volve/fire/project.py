@@ -56,7 +56,7 @@ def aggregate(expr: Aggregate, group: list):
         return found
     if expr.function in ("sum", "avg"):
         if any(values.kind(v) != "number" for v in found):
-            raise TypeError(f"{expr.function}() needs numbers, got {found!r}")
+            raise TypeError(f"{expr.spelling}() needs numbers, got {found!r}")
         if not found:
             return 0 if expr.function == "sum" else None
         total = math.fsum(found) if any(isinstance(v, float) for v in found) else sum(found)
@@ -64,7 +64,7 @@ def aggregate(expr: Aggregate, group: list):
     if not found:
         return None
     if len({values.kind(v) for v in found}) > 1:
-        raise TypeError(f"{expr.function}() needs values of one kind, got {found!r}")
+        raise TypeError(f"{expr.spelling}() needs values of one kind, got {found!r}")
     return (min if expr.function == "min" else max)(found, key=values.sort_key)
 
 

@@ -13,7 +13,7 @@ import volve
 SRC = pathlib.Path(__file__).resolve().parent.parent / "src"
 
 # Notebook-style scratch files that have never been importable (syntax errors).
-# They are left untouched; see RESEARCH.md. Remove an entry once its file is fixed.
+# They are left untouched. Remove an entry once its file is fixed.
 SCRATCH_MODULES = {"volve.air.regex", "volve.air._keyword_bool"}
 
 MODULES = sorted(

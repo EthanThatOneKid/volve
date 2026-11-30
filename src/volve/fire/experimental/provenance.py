@@ -18,6 +18,8 @@ from ..sparql import run_sparql
 
 
 class Provenance:
+    """A dataset holding one named graph per source."""
+
     def __init__(self, vocabulary: Vocabulary | None = None) -> None:
         self.vocabulary = vocabulary or Vocabulary()
         self.dataset = rdflib.Dataset(default_union=True)

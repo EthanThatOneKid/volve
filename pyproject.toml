@@ -4,10 +4,7 @@ version = "0.0.1"
 dependencies = [
   "numpy",
   "pandas",
-  # Semantic Web support (volve.fire.rdf / volve.fire.sparql): RDF terms, Turtle and
-  # JSON-LD parsing and serialisation, and a SPARQL 1.1 engine, so Volve does not
-  # have to write its own. Pure Python. The tests pass on 7.0.0, 7.1.4 and 7.6.0.
-  "rdflib>=7.0",
+  "rdflib>=7.0"
 ]
 authors = [
   { name="Chase Molenaar", email="chasemolenaar@gmail.com" },
@@ -24,12 +21,7 @@ license = "MIT"
 license-files = ["LICEN[CS]E*"]
 
 [project.optional-dependencies]
-# Experimental SHACL validation (volve.fire.experimental.shacl). pySHACL is the RDFLib
-# project's SHACL implementation, so Volve does not maintain its own. Optional, so that
-# rdflib stays the only new required dependency.
 shacl = ["pyshacl>=0.30"]
-# Running Cypher on Neo4j (volve.fire.cypher). The official driver. Translating to Cypher
-# needs nothing; this is only to connect to a database.
 neo4j = ["neo4j>=5.28"]
 
 [project.urls]
@@ -39,6 +31,5 @@ Issues = "https://github.com/chasemolenaar/volve/issues"
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["test"]
-# Deprecation notices raised inside rdflib's own parsers.
 filterwarnings = ["ignore::DeprecationWarning:rdflib.*"]
 

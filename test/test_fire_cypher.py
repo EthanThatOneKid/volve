@@ -21,7 +21,7 @@ from conftest import make_movies, make_shop, make_social
 from random_queries import random_case
 from test_fire_ideas import totals_query
 from volve import Agex, Nom, Pod, o
-from volve.fire import Graph, Label, NodeVar, Rel, avg, collect, count, matches, max_, min_, sum_
+from volve.fire import Graph, Label, NodeVar, Rel, avg, collect, count, matches, greatest, least, total
 from volve.fire.cypher import load, quote, read_graph, run_cypher, to_cypher
 from volve.fire.expr import Untranslatable
 
@@ -85,7 +85,7 @@ def test_names_that_neo4j_would_expand_are_refused(name):
     (lambda u: u[u['x'] == Decimal("1.5"), u], "Decimal"),
     (lambda u: u[u['x'] == 2 ** 70, u], "64-bit"),
     (lambda u: u[u['x'] == Pod(lambda v: True, "any"), u], "only runs in memory"),
-    (lambda u: u[min_(u)], "min"),
+    (lambda u: u[least(u)], "least"),
 ])
 def test_what_cypher_cannot_express_is_refused(build, message):
     with pytest.raises(Untranslatable, match=message):
@@ -201,9 +201,9 @@ def test_agex_membership_arithmetic_and_aggregates(session):
     query = a['FRIENDS_WITH':](b)[
         matches(Agex([o, o]), a['age'], b['name']),
         a['name'] == {'Alice', 'Bob', 'Carol', 'Erin'},
-        {'who': a['name'], 'n': count(), 'sum': sum_(b['age']), 'mean': avg(b['age']), 'low': min_(b['age']),
-         'high': max_(b['name']), 'all': collect(b), 'half': sum_(b['age'] / 2)},
-        -sum_(b['age']), +a['name']]
+        {'who': a['name'], 'n': count(), 'sum': total(b['age']), 'mean': avg(b['age']), 'low': least(b['age']),
+         'high': greatest(b['name']), 'all': collect(b), 'half': total(b['age'] / 2)},
+        -total(b['age']), +a['name']]
     same(query, graph, session)
 
 
@@ -228,8 +228,8 @@ def test_nodes_edges_matches_distinct_and_slices(session):
 def test_aggregates_over_nothing(session):
     graph = make_social()
     u = graph.label("User")()
-    nobody = u[u['name'] == 'Nobody', {'n': count(u), 'all': count(), 'total': sum_(u['age']),
-                                       'mean': avg(u['age']), 'low': min_(u['age']), 'list': collect(u)}]
+    nobody = u[u['name'] == 'Nobody', {'n': count(u), 'all': count(), 'total': total(u['age']),
+                                       'mean': avg(u['age']), 'low': least(u['age']), 'list': collect(u)}]
     same(nobody, graph, session)
     session.run("MATCH (n) DETACH DELETE n").consume()
     assert same(u[u['name'] == 'Nobody', {'name': u['name'], 'n': count(u)}], graph, session) == []

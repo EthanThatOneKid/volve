@@ -42,6 +42,7 @@ _EDGE_MODES = ("reified", "plain")
 
 @dataclass(frozen=True)
 class SparqlQuery:
+    """SPARQL text with the mapping back to pattern variables."""
     text: str
     columns: tuple  # (pattern variable, SPARQL variable name)
     plain_edges: tuple  # (Rel, subject name, object name, reversed-flag name or None), plain mode only

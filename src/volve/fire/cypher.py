@@ -45,6 +45,7 @@ _RANKS = (("BOOLEAN NOT NULL",), _NUMBER, ("STRING NOT NULL",), ("DATE NOT NULL"
 
 @dataclass(frozen=True)
 class CypherQuery:
+    """Cypher text with its parameters and result column names."""
     text: str
     parameters: dict
     columns: tuple  # result column names, in order
@@ -216,7 +217,7 @@ class _Translator:
                 return "count(*)"
             if isinstance(expr.argument, Variable):
                 if expr.function not in ("count", "collect"):
-                    raise Untranslatable(f"{expr.function}() of a node or edge is not supported in Cypher")
+                    raise Untranslatable(f"{expr.spelling}() of a node or edge is not supported in Cypher")
                 inner = self.name(expr.argument) if expr.function == "count" else self.element(expr.argument)
             else:
                 inner = self.value(expr.argument)

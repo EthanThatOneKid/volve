@@ -27,6 +27,7 @@ _SH = rdflib.Namespace("http://www.w3.org/ns/shacl#")
 
 @dataclass(frozen=True)
 class Violation:
+    """One SHACL validation result."""
     focus: object  # the RDF term that failed
     path: object | None
     constraint: str  # e.g. "MinCount", "Datatype", "Class"
@@ -36,6 +37,7 @@ class Violation:
 
 @dataclass(frozen=True)
 class Report:
+    """The outcome of validating a graph against SHACL shapes."""
     conforms: bool
     violations: tuple
     graph: rdflib.Graph  # the standard sh:ValidationReport

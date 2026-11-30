@@ -6,7 +6,7 @@ import random
 import pytest
 
 from volve import Agex, Nom, Pod, o
-from volve.fire import Graph, Label, NodeVar, Pattern, Rel, avg, collect, count, matches, max_, min_, sum_
+from volve.fire import Graph, Label, NodeVar, Pattern, Rel, avg, collect, count, matches, greatest, least, total
 
 _ = Nom()
 
@@ -269,8 +269,8 @@ def test_grouping_and_aggregates(social):
     User = social.label("User")
     u, f = User(), User()
     rows = u['FRIENDS_WITH'](f)[
-        {'name': u['name'], 'n': count(f), 'oldest': max_(f['age']), 'youngest': min_(f['age']),
-         'total': sum_(f['age']), 'mean': avg(f['age']), 'who': collect(f['name'])},
+        {'name': u['name'], 'n': count(f), 'oldest': greatest(f['age']), 'youngest': least(f['age']),
+         'total': total(f['age']), 'mean': avg(f['age']), 'who': collect(f['name'])},
         -count(f), +u['name'],
     ][:2]()
     assert [r['name'] for r in rows] == ["Carol", "Bob"]
@@ -280,8 +280,8 @@ def test_grouping_and_aggregates(social):
 
 def test_aggregates_over_nothing(social):
     u = social.label("User")()
-    nobody = u[u['name'] == 'Nobody', {'n': count(u), 'all': count(), 'total': sum_(u['age']),
-                                       'mean': avg(u['age']), 'low': min_(u['age']), 'list': collect(u)}]
+    nobody = u[u['name'] == 'Nobody', {'n': count(u), 'all': count(), 'total': total(u['age']),
+                                       'mean': avg(u['age']), 'low': least(u['age']), 'list': collect(u)}]
     assert nobody() == [{'n': 0, 'all': 0, 'total': 0, 'mean': None, 'low': None, 'list': []}]
     assert u[u['name'] == 'Nobody', {'name': u['name'], 'n': count(u)}]() == []
 

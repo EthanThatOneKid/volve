@@ -49,6 +49,7 @@ def _property_keys(properties: Mapping[str, object]) -> dict:
 
 @dataclass(frozen=True, eq=False)
 class Node:
+    """A graph node: an id, labels, properties and an optional IRI."""
     id: str
     labels: frozenset[str]
     properties: Mapping[str, object]
@@ -69,6 +70,7 @@ class Node:
 
 @dataclass(frozen=True, eq=False)
 class Edge:
+    """A directed, typed edge between two node ids, with properties."""
     id: str
     type: str
     source: str

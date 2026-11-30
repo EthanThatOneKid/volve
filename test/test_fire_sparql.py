@@ -11,7 +11,7 @@ from conftest import make_movies, make_shop, make_social
 from random_queries import random_case
 from test_fire_ideas import totals_query
 from volve import Agex, Nom, Pod, o
-from volve.fire import Label, Rel, collect, count, matches, sum_
+from volve.fire import Label, Rel, collect, count, matches, total
 from volve.fire.rdf import Vocabulary, dumps, from_rdf, to_rdf
 from volve.fire.sparql import Untranslatable, run_sparql, to_sparql
 
@@ -167,8 +167,8 @@ def test_aggregates_order_and_limits():
     graph = make_shop()
     Order, Product = graph.label("Order"), graph.label("Product")
     o_, p, line = Order(), Product(), Rel("ORDERS")
-    query = o_[line:](p)[{'product': p['productName'], 'sold': sum_(line['quantity'])},
-                         -sum_(line['quantity'])][:2]
+    query = o_[line:](p)[{'product': p['productName'], 'sold': total(line['quantity'])},
+                         -total(line['quantity'])][:2]
     assert same(query, graph) == [{'product': 'Chocolade', 'sold': 16}, {'product': 'Queso', 'sold': 3}]
 
 

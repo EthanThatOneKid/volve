@@ -6,7 +6,7 @@ tested in test_fire_syntax_questions.py.
 """
 
 from volve import Nom
-from volve.fire import Graph, Rel, collect, count, sum_
+from volve.fire import Graph, Rel, collect, count, total
 
 _ = Nom()
 
@@ -106,7 +106,7 @@ def totals_query(shop, companies):
     Changes: OPTIONAL is marked ``+`` (the sketch asks "how do we represent OPTIONAL?",
     and its trailing-``()`` idea is taken by "new variable"). The price and quantity live
     on the ORDERS *edge* (Cypher's ``o``), while the sketch binds ``o`` to the Order
-    node, so an edge variable ``Rel('ORDERS')`` is needed. ``sum_`` instead of the
+    node, so an edge variable ``Rel('ORDERS')`` is needed. ``total`` instead of the
     builtin ``sum``, which would try to iterate immediately. A dict names the columns.
     No ``toInteger``: the stored values are already numbers.
     """
@@ -116,7 +116,7 @@ def totals_query(shop, companies):
     return c[
         +c['PURCHASED':](Order)[line:](p := Product()),
         {'company': c['companyName'], 'productName': p['productName'],
-         'totalPrice': sum_(line['unitPrice'] * line['quantity'])},
+         'totalPrice': total(line['unitPrice'] * line['quantity'])},
         +c['companyName'], +p['productName'],
     ]
 

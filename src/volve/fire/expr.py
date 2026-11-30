@@ -168,6 +168,8 @@ def key_of(operand) -> tuple:
 
 
 class Arithmetic(Expr):
+    """Binary arithmetic on properties and constants."""
+
     def __init__(self, op: str, left, right) -> None:
         self.op, self.left, self.right = op, _operand(left), _operand(right)
 
@@ -206,15 +208,23 @@ class Distinct(Expr):
 class Aggregate(Expr):
     """A value computed over a group of matches. Evaluated by the projection layer."""
 
+    # The functions whose Python name differs from the name the query languages use.
+    _SPELLINGS = {"sum": "total", "min": "least", "max": "greatest"}
+
+    @property
+    def spelling(self) -> str:
+        return self._SPELLINGS.get(self.function, self.function)
+
     def __init__(self, function: str, argument: Expr | None, distinct: bool = False) -> None:
         if isinstance(argument, Distinct):
             argument, distinct = argument.inner, True
         if argument is not None and (not isinstance(argument, Expr) or isinstance(argument, Aggregate)):
-            raise TypeError(f"{function}() takes a variable, property or arithmetic expression, got {argument!r}")
+            name = self._SPELLINGS.get(function, function)
+            raise TypeError(f"{name}() takes a variable, property or arithmetic expression, got {argument!r}")
         self.function, self.argument, self.distinct = function, argument, distinct
 
     def evaluate(self, env):
-        raise TypeError(f"{self.function}() can only be selected or ordered by, not evaluated per match")
+        raise TypeError(f"{self.spelling}() can only be selected or ordered by, not evaluated per match")
 
     def key(self) -> tuple:
         argument = None if self.argument is None else self.argument.key()
@@ -224,7 +234,7 @@ class Aggregate(Expr):
         return set() if self.argument is None else self.argument.variables()
 
     def __repr__(self) -> str:
-        return f"{self.function}({'*' if self.argument is None else repr(self.argument)})"
+        return f"{self.spelling}({'*' if self.argument is None else repr(self.argument)})"
 
 
 def count(argument: Expr | None = None) -> Aggregate:
@@ -236,15 +246,15 @@ def collect(argument: Expr) -> Aggregate:
     return Aggregate("collect", argument)
 
 
-def sum_(argument: Expr) -> Aggregate:
+def total(argument: Expr) -> Aggregate:
     return Aggregate("sum", argument)
 
 
-def min_(argument: Expr) -> Aggregate:
+def least(argument: Expr) -> Aggregate:
     return Aggregate("min", argument)
 
 
-def max_(argument: Expr) -> Aggregate:
+def greatest(argument: Expr) -> Aggregate:
     return Aggregate("max", argument)
 
 
@@ -253,6 +263,8 @@ def avg(argument: Expr) -> Aggregate:
 
 
 class OrderKey:
+    """Sort key built by +expr (ascending) or -expr (descending)."""
+
     def __init__(self, expr: Expr, descending: bool) -> None:
         self.expr = expr.inner if isinstance(expr, Distinct) else expr
         self.descending = descending
@@ -306,6 +318,8 @@ class Condition(Logex):
 
 
 class AllOf(Condition, And):
+    """Three-valued AND of two conditions."""
+
     def truth(self, env):
         left = self._left.truth(env)
         if left is False:
@@ -317,6 +331,8 @@ class AllOf(Condition, And):
 
 
 class AnyOf(Condition, Or):
+    """Three-valued OR of two conditions."""
+
     def truth(self, env):
         left = self._left.truth(env)
         if left is True:
@@ -328,12 +344,16 @@ class AnyOf(Condition, Or):
 
 
 class Negation(Condition, Not):
+    """Three-valued NOT of a condition."""
+
     def truth(self, env):
         inner = self._inner.truth(env)
         return None if inner is None else not inner
 
 
 class Comparison(Condition):
+    """Atomic comparison between an expression and a value or expression."""
+
     def __init__(self, left: Expr, op: str, right) -> None:
         self.left, self.op, self.right = left, op, right
 

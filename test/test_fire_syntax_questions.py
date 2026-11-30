@@ -2,7 +2,7 @@
 
 ``test_resolved_*`` shows the chosen behaviour. ``test_unresolved_*`` shows that the
 sketch still does not run, and fails loudly instead of returning something wrong.
-The same list is in docs/fire.md.
+The same list is in docs/fire_doc.py.
 """
 
 import pytest
@@ -87,7 +87,7 @@ def test_resolved_set_unpacking_is_replaced_by_collect(User):
     assert u['FRIENDS_WITH':](f)[collect(f['name'])]() == [(['Bob', 'Carol'],)]
 
 
-def test_resolved_builtin_sum_is_replaced_by_sum_(User):
+def test_resolved_builtin_sum_is_replaced_by_total(User):
     with pytest.raises(TypeError, match="collect"):
         sum(User()['age'])
 

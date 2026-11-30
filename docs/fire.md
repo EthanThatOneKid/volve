@@ -1,39 +1,8 @@
-# FIRE: graph queries in Volve
+# FIRE: backends and reference
 
-FIRE is the graph element of [specs.py](specs.py). It has an in-memory labelled property
-graph, a pattern language taken from the Cypher sketches in [ideas.py](ideas.py), a
-translation to Cypher for Neo4j, and a bridge to RDF and SPARQL.
-
-```python
-from volve import Nom
-from volve.fire import Graph, collect
-
-_ = Nom()
-g = Graph()
-g.add_node("alice", "User", {"name": "Alice"})
-g.add_node("bob", "User", {"name": "Bob"})
-g.add_node("carol", "User", {"name": "Carol"})
-g.add_edge("alice", "FRIENDS_WITH", "bob")
-g.add_edge("bob", "FRIENDS_WITH", "carol")
-User = g.label("User")
-
-query = (user := User())['FRIENDS_WITH'](friend := User())['FRIENDS_WITH'](foaf := User())[
-    user['name'] == 'Alice',
-    foaf != user,
-    {'friends': collect(friend['name'](_)), 'foaf': collect(foaf['name'](_))},
-]
-query()   # [{'friends': ['Bob'], 'foaf': ['Carol']}]
-
-from volve.fire.rdf import to_rdf
-from volve.fire.sparql import run_sparql, to_sparql
-run_sparql(query, to_rdf(g))   # the same rows
-print(to_sparql(query))        # the SPARQL that ran
-
-from volve.fire.cypher import to_cypher
-print(to_cypher(query, exact=False))   # Cypher; run_cypher(query, session) executes it
-```
-
-A longer demo is [examples/fire_demo.py](../examples/fire_demo.py).
+The syntax and semantics of FIRE are described in [fire_doc.py](fire_doc.py), and a runnable
+example is [examples/friends.py](../examples/friends.py). This file holds the notes on the
+backends: Neo4j, RDF and SPARQL.
 
 | Module | Contents | Needs |
 | --- | --- | --- |
@@ -44,120 +13,11 @@ A longer demo is [examples/fire_demo.py](../examples/fire_demo.py).
 | `volve.fire.experimental.provenance` | named graphs per source | rdflib |
 | `volve.fire.experimental.shacl` | SHACL validation | pySHACL (`volve[shacl]`) |
 
-## Graph model
-
-A directed **multigraph** with properties.
-
-* **Node:** a string id, a set of labels, properties, and optionally an explicit IRI.
-* **Edge:** a string id, one type, a source, a target, properties. Parallel edges and
-  self-loops are allowed.
-* **Property values** are single scalars: `bool`, `int`, `float`, `Decimal`, `str`,
-  `date`, naive `datetime`. `None` means absent. Lists, maps, NaN, infinity and
-  timezone-aware datetimes are refused, so that every graph has a faithful RDF form.
-* **Indexes:** by label, by edge type, and adjacency by `(node, type)` in both directions.
-* Nodes and edges are immutable. There is no update or delete yet.
-
-## Writing patterns
-
-| Volve | Cypher |
-| --- | --- |
-| `u := User()` | `(u:User)`, a new variable |
-| `User` as a hop target | `(:User)`, anonymous |
-| `x['R':]()` | `(x)-[:R]->()` |
-| `User[{'name': 'Al'}]` | `(:User {name: 'Al'})` |
-| `x['R':](y)` | `(x)-[:R]->(y)` |
-| `x[:'R'](y)` | `(x)<-[:R]-(y)` |
-| `x['R'](y)` | `(x)-[:R]-(y)` |
-| `r := Rel('R')`, then `x[r:](y)`, `r['k']` | `(x)-[r:R]->(y)`, `r.k` |
-| `p & q` | comma-separated paths in one `MATCH` |
-| `p[condition]` | `WHERE` |
-| `~p`, `p.exists()` | `NOT (...)`, `EXISTS { ... }` |
-| `p[+q]`, `p.optional(q)` | `OPTIONAL MATCH` |
-| `p[{'n': x['name']}]` | `RETURN x.name AS n` |
-| `x['name'](_)`, `p.distinct()` | `DISTINCT` |
-| `count(x)`, `collect(x)`, `sum_`, `min_`, `max_`, `avg` | the aggregates |
-| `+x['k']`, `-count(x)` | `ORDER BY ... ASC / DESC` |
-| `p[:5]`, `p[5:10]` | `LIMIT`, `SKIP` |
-| `p.simple()` | no Cypher equivalent: no node is visited twice |
-
-A pattern is immutable and lazy. Run it with `p()`, `list(p)` or `p.run(graph)`.
-
-## Binding semantics
-
-* **A variable is a Python object.** Every use of the same object is the same variable:
-  it binds one node (or edge) and keeps that binding across hops. This is what closes a
-  cycle: `x['R':](y)['R':](z)['R':](x)` finds triangles.
-* **Search** is depth-first with backtracking. It extends from bound variables where it
-  can, starts from the smallest label index otherwise, and applies each condition as soon
-  as its variables are bound.
-* **Edge uniqueness** (Cypher's rule): within one scope, an edge is used at most once, so
-  a path cannot walk straight back. Nodes may be revisited through other edges.
-  `simple()` additionally makes distinct node variables bind distinct nodes.
-* **Scopes** are the required pattern, each optional part, and each exists sub-pattern.
-  Uniqueness does not cross scopes, as it does not cross `MATCH` clauses in Cypher.
-* Without variable-length paths every query is finite, so cycles cannot cause loops.
-* Variables that appear only inside `~p` are existential.
-
-### Results
-
-* With no selection, each result is a `Match`: `match[variable]` is a `Node`, `Edge` or
-  `None`.
-* A dict selection gives dict rows. Positional selection gives tuple rows. They cannot be
-  mixed.
-* As in Cypher, if any column is an aggregate, rows are grouped by the other columns.
-* With `DISTINCT` or aggregation, you can order only by selected expressions (or by an
-  aggregate).
-* **Order is deterministic.** Matches are first sorted by element id, in order of the
-  variables, and `ORDER BY` is a stable sort after that. Nulls sort last ascending and
-  first descending.
-
-## Conditions and unknown values
-
-Conditions are `Logex` subclasses, so `&`, `|` and `~` combine them. Truth is
-**three-valued** (true, false, unknown), as in Cypher and SPARQL:
-
-* Reading a missing property gives null, and comparing null gives unknown.
-* `~unknown` is unknown. `unknown | true` is true. `unknown & false` is false.
-* A match is kept only if every condition is true.
-* `x == None` and `x != None` test presence; `x == o` also means "present".
-* Values of different kinds are never equal and cannot be ordered: `True`, `1` and `'1'`
-  are three different values. Numbers compare exactly, so `Decimal('0.1') != 0.1`.
-* `x['a'] == (_ > 5) & (_ < 9)` applies a Pod tree. `x['a'] == {'p', 'q'}` is membership.
-  In a dict filter, a list also means "one of".
-* `matches(Agex([o, 'Bob', _ > 3]), a['name'], b['name'], c['age'])` applies an Agex to a
-  fixed-width row. `...` is not supported there.
-* A custom `Pod(lambda ...)` works in memory only; it cannot be translated.
-
-Python would silently misread some expressions, so they raise instead: `and`, `or`,
-`not`, chained comparisons (`1 < x['a'] < 5`), `{*x['name']}`, `len(x)`, and comparing
-bare labels.
-
-## OPTIONAL
-
-`query[+part]` is a left outer join, matching Cypher's `OPTIONAL MATCH`:
-
-1. The required pattern and its conditions are matched.
-2. Each optional part is tried for each match, in the order written. All its matches are
-   kept. If it has none, the match is kept once with the part's new variables null.
-3. A condition **inside** the part (`+x['R':](y)[y['k'] > 1]`) decides which optional
-   matches count. A condition on the **outer** query that mentions an optional variable
-   filters the joined rows, which can remove the nulls.
-4. A part that continues from a variable an earlier part left null matches nothing.
-
-Not supported: an optional part nested inside another, a projection inside a part, and
-`~p` or `exists` that refers to a variable from an optional part. In any query, an edge
-variable can appear in only one hop.
-
-One difference from Cypher: the sketch's query that *begins* with `OPTIONAL MATCH`
-returns a row of nulls when nothing matches. FIRE needs at least one required node, so
-that case returns no rows.
-
-Tests: [test_fire_optional.py](../test/test_fire_optional.py).
-
 ## Cypher and Neo4j
 
 The in-memory graph is a labelled property graph with Cypher-like semantics.
-`volve.fire.cypher` runs the same patterns in a real database.
+`volve.fire.cypher` runs the same patterns in a real database. In the snippet below, `g` and
+`query` are the ones from [fire_doc.py](fire_doc.py).
 
 ```python
 import neo4j
@@ -206,12 +66,12 @@ behave like FIRE. If you write Cypher by hand, expect the middle column.
 
 Two differences remain:
 
-* `min` and `max` over values of different kinds return a value in Neo4j and raise in
-  memory.
+* `least` and `greatest` (Cypher's `min` and `max`) over values of different kinds return a
+  value in Neo4j and raise in memory.
 * Integers are 64-bit in Neo4j and unlimited in memory; overflow is an error there.
 
 Not translatable: `Decimal` values (Neo4j has no decimal type), integers beyond 64 bits,
-timezone-aware datetimes, arbitrary Python Pods, `min`/`max`/`sum` of a node or edge, and
+timezone-aware datetimes, arbitrary Python Pods, `least`/`greatest`/`total` of a node or edge, and
 names containing a backslash (Neo4j expands `\uXXXX` even inside quoted names, which
 would let a name inject Cypher).
 
@@ -351,50 +211,6 @@ Measured on random graphs, Windows, Python 3.11. Treat these as orders of magnit
 SPARQL here is for interoperability, not speed. The translator starts a query from a node
 pinned by `==` or membership; without one, rdflib enumerates every path. For speed on
 large graphs, use Neo4j.
-
-## Syntax questions from ideas.py
-
-Each row has a test in
-[test_fire_syntax_questions.py](../test/test_fire_syntax_questions.py) unless another file
-is named. Line numbers refer to ideas.py.
-
-### Resolved
-
-| Question or sketch | Decision | Why |
-| --- | --- | --- |
-| `(user:=User)` for variables | `(user:=User())` | a walrus binds the same object to every name |
-| `_['x'] := user['x']` names a column | a dict: `{'x': user['x']}` | `:=` on a subscript is a SyntaxError |
-| `{*friend['name']}` | `collect(friend['name'])` | unpacking happens before the query runs |
-| `len(friend)` | `count(friend)` | `len` must return a number at once |
-| `sum(...)` | `sum_(...)` | the builtin iterates at once |
-| `x(_)`, `.uniq()` | `x(_)` is DISTINCT | the sketches' own spelling |
-| GROUP BY (lines 489-493) | implicit, as in Cypher | no syntax needed |
-| arrows (lines 4749-4753) | `['R':]` out, `[:'R']` in, `['R']` either | lines 4767-4769 contradict the legend (test_fire_matching.py) |
-| `[:'R':]` for either way | means incoming | Python builds the same slice as `[:'R']` |
-| "How do we represent OPTIONAL?" (line 5136) | `+pattern` | `+` marks the nullable side in the SQL sketches |
-| trailing `()` as the OPTIONAL marker | rejected | `Label()` means "new variable" |
-| `+x` for ascending order as well | both kept | one applies to patterns, one to values |
-| `~(a)['R']()['R'](b)` | not exists | works as written |
-| `x != (a & b)` (lines 5013-5031) | write `(x != a) & (x != b)` | `&` on variables raises |
-| `r:=` on a relationship | `Rel('R')` | needed for edge properties |
-| spellings of IN (lines 4387-4421) | `x == {a, b}` | `in` cannot be overloaded this way |
-| `match[where][*select]` | works | `select` holds dicts or expressions (test_fire_ideas.py) |
-| `p.born > 1990` for "born before 1990" (line 5046) | `p['born'] < 1990` | follows the Cypher (test_fire_ideas.py) |
-
-### Unresolved: these raise
-
-| Sketch | Lines |
-| --- | --- |
-| variable-length and shortest paths: `[...]`, `[*_]`, `shortestPath` | 4822-4836 |
-| attribute access: `u.name`, `_.name` | 4950-4998 |
-| `_['name']` meaning "the current row" in a projection | 4721 |
-| negated or typed relationships: `r:=~_['ACTED_IN']`, `type(r)` | 4725-4730 |
-| one label unpacked into several variables | 4776, 4812 |
-| filtering on an aggregate (`WITH ... WHERE`) | 4839-4847 |
-| `CREATE` written as a query: `Person('john') \|= ...` | 5033-5041 |
-
-Also untouched: the relational (WATER) join notations (`--`, `-+`, `>>`, `|-`), `|=`
-assignment and type coercion such as `Orders |= int(...)`, and union of patterns.
 
 ## Experimental
 
