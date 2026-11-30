@@ -98,8 +98,9 @@ def test_quirk_nom_equality_is_a_plain_bool():
     assert (_ == 1) is False
 
 
-def test_quirk_indexpath_less_than_is_inverted():
-    assert (Indexer()["v"] < 5).condition(10) is True
+def test_indexpath_less_than():
+    condition = (Indexer()["v"] < 5).condition
+    assert condition(4) is True and condition(10) is False
 
 
 def test_quirk_multidimensional_ignores_path_conditions():
