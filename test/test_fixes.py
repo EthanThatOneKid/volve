@@ -20,3 +20,9 @@ def test_indexpath_less_than():
 def test_tuple_in_key_list_gives_one_result():
     data = MultiDimensional({"a": {"b": 1}, "c": 2})
     assert data[[("a", "b"), "c"]] == [1, 2]
+
+
+def test_slicing_a_dict_takes_its_values():
+    grades = MultiDimensional({"Quiz": {"score": 7}, "Test": {"score": 24}, "Final": {"score": 88}})
+    assert grades[:, "score"] == [7, 24, 88]
+    assert grades[1:, "score"] == [24, 88]

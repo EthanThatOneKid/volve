@@ -50,7 +50,9 @@ class MultiDimensional:
         head, *tail = indices
         # Handle Slicing
         if isinstance(head, slice):
-            return [self._recursive_getitem(item, tuple(tail)) for item in data[head]]
+            # A dict is sliced over its values, in insertion order
+            items = list(data.values()) if isinstance(data, dict) else data
+            return [self._recursive_getitem(item, tuple(tail)) for item in items[head]]
         
         # Handle list of keys/indices (parallel indexing)
         elif isinstance(head, list):
