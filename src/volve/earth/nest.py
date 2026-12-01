@@ -18,6 +18,9 @@ class Indexer:
             path = (path,)
         return IndexPath(path)
 class IndexPath:
+    # Defining __eq__ removes the default hash, and the examples use paths as dict keys
+    __hash__ = object.__hash__
+
     def __init__(self, path, condition=None):
         self.path = path
         self.condition = condition
