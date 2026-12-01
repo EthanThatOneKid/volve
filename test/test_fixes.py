@@ -15,3 +15,8 @@ def test_multidimensional_indexing():
 def test_indexpath_less_than():
     condition = (Indexer()["v"] < 5).condition
     assert condition(4) is True and condition(10) is False
+
+
+def test_tuple_in_key_list_gives_one_result():
+    data = MultiDimensional({"a": {"b": 1}, "c": 2})
+    assert data[[("a", "b"), "c"]] == [1, 2]
