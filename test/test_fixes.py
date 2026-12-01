@@ -10,3 +10,8 @@ from volve.earth.nest import MultiDimensional
 def test_multidimensional_indexing():
     data = MultiDimensional({"item": [{"n": "a"}, {"n": "b"}]})
     assert data["item", :, "n"] == ["a", "b"]
+
+
+def test_indexpath_less_than():
+    condition = (Indexer()["v"] < 5).condition
+    assert condition(4) is True and condition(10) is False
