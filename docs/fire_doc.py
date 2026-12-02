@@ -194,6 +194,8 @@ p[5:10]          <=>  SKIP 5 LIMIT 5
 //////////////////
 # +part is a left outer join, matching Cypher's OPTIONAL MATCH
 p[+q]            <=>  p.optional(q)
+# The + may sit on the opening node alone; it still covers the whole part
+(+x)['R'](y)     <=>  +x['R'](y)
 c = User[{'name': 'Carol'}]
 c[+c['FRIENDS_WITH':](f := User()), {'name': c['name'], 'friends': count(f)}]()
 >>> [{'name': 'Carol', 'friends': 0}]

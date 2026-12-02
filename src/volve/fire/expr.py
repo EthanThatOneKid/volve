@@ -260,11 +260,26 @@ def avg(argument: Expr) -> Aggregate:
 
 
 class OrderKey:
-    """Sort key built by +expr (ascending) or -expr (descending)."""
+    """Sort key built by +expr (ascending) or -expr (descending).
+
+    The sign may also sit on the first node alone: ``(+x)['age']`` is ``+x['age']``, and
+    ``(+x)['R'](y)`` is the optional match ``+x['R'](y)``.
+    """
 
     def __init__(self, expr: Expr, descending: bool) -> None:
         self.expr = expr.inner if isinstance(expr, Distinct) else expr
         self.descending = descending
+
+    def _signed(self, value):
+        return -value if self.descending else +value
+
+    def __getitem__(self, item):
+        return self._signed(self.expr[item])
+
+    def __call__(self, *items):
+        return self._signed(self.expr(*items))
+
+    __iter__ = None  # Otherwise __getitem__ would make it iterable.
 
     def __repr__(self) -> str:
         return f"{'-' if self.descending else '+'}{self.expr!r}"

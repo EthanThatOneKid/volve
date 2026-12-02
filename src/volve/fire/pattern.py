@@ -155,6 +155,9 @@ class PendingHop:
             raise TypeError(f"a hop target is a label, a node variable or empty, got {target!r}")
         return self.source._add_hop(Hop(self.source.tail, self.rel, target, self.direction))
 
+    def __pos__(self):
+        return OptionalHop(self)
+
     def _incomplete(self, *args):
         raise TypeError(f"the hop {self.rel._type!r} needs a target: x[{self.rel._type!r}](y). "
                         "To read a property, index a variable rather than a pattern.")
@@ -169,11 +172,37 @@ def hop_from(variable, type: str, direction: str, target) -> Pattern:
     return PendingHop(Pattern.starting_at(variable), type, direction)(target)
 
 
+class OptionalHop:
+    """``(+x)['R':]`` waiting for its target."""
+
+    def __init__(self, hop: PendingHop) -> None:
+        self.hop = hop
+
+    def __call__(self, target=None) -> OptionalMatch:
+        return +self.hop(target)
+
+
 class OptionalMatch:
-    """``+pattern``: keep the match even when this part finds nothing."""
+    """``+pattern``: keep the match even when this part finds nothing.
+
+    Whatever follows joins the optional part, so ``(+x)['R'](y)`` is ``+x['R'](y)``.
+    """
 
     def __init__(self, pattern: Pattern) -> None:
         self.pattern = pattern
+
+    def __getitem__(self, item):
+        return +self.pattern[item]
+
+    def __call__(self, *items):
+        if not items:
+            raise TypeError("an optional part cannot run on its own; put it in a query: x[+part]")
+        return +self.pattern(*items)
+
+    __iter__ = None  # Otherwise __getitem__ would make it iterable.
+
+    def __repr__(self) -> str:
+        return f"+{self.pattern!r}"
 
 
 def _unique(items) -> tuple:
