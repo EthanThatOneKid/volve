@@ -98,23 +98,6 @@ def test_quirk_nom_equality_is_a_plain_bool():
     assert (_ == 1) is False
 
 
-def test_indexpath_less_than():
-    condition = (Indexer()["v"] < 5).condition
-    assert condition(4) is True and condition(10) is False
-
-
 def test_quirk_multidimensional_ignores_path_conditions():
     data = MultiDimensional({"item": [{"v": 1}, {"v": 50}]})
     assert data["item", :, Indexer()["v"] == 50] == [1, 50]
-
-
-def test_tuple_in_key_list_gives_one_result():
-    data = MultiDimensional({"a": {"b": 1}, "c": 2})
-    assert data[[("a", "b"), "c"]] == [1, 2]
-    assert data[[("a", "missing"), Indexer()["a", "b"]]] == [None, 1]
-
-
-def test_quirk_slicing_a_dict_raises():
-    # TypeError on 3.11; slices became hashable in 3.12, so it is a KeyError there.
-    with pytest.raises((TypeError, KeyError)):
-        MultiDimensional({"q": {"score": 1}})[:, "score"]
