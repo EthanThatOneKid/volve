@@ -3,7 +3,8 @@ name = "volve"
 version = "0.0.1"
 dependencies = [
   "numpy",
-  "pandas"
+  "pandas",
+  "rdflib>=7.0"
 ]
 authors = [
   { name="Chase Molenaar", email="chasemolenaar@gmail.com" },
@@ -19,10 +20,16 @@ classifiers = [
 license = "MIT"
 license-files = ["LICEN[CS]E*"]
 
+[project.optional-dependencies]
+shacl = ["pyshacl>=0.30"]
+neo4j = ["neo4j>=5.28"]
+
 [project.urls]
 Homepage = "https://github.com/chasemolenaar/volve/"
 Issues = "https://github.com/chasemolenaar/volve/issues"
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
+testpaths = ["test"]
+filterwarnings = ["ignore::DeprecationWarning:rdflib.*"]
 
