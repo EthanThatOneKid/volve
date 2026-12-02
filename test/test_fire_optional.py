@@ -52,6 +52,47 @@ def test_the_method_form_is_equivalent(graph, labels):
     assert p[+p['OWNS':](pet), *columns].run() == p[columns].optional(p['OWNS':](pet)).run()
 
 
+@pytest.mark.parametrize("wrapped, plain", [
+    (lambda p, f, pet: (+p)['KNOWS'](f), lambda p, f, pet: +p['KNOWS'](f)),
+    (lambda p, f, pet: (+p)['KNOWS':](f), lambda p, f, pet: +p['KNOWS':](f)),
+    (lambda p, f, pet: (+p)[:'KNOWS'](f), lambda p, f, pet: +p[:'KNOWS'](f)),
+    (lambda p, f, pet: (+p)['KNOWS':](f)['OWNS':](pet), lambda p, f, pet: +p['KNOWS':](f)['OWNS':](pet)),
+    (lambda p, f, pet: (+p)['KNOWS'](f)['OWNS'](pet), lambda p, f, pet: +p['KNOWS'](f)['OWNS'](pet)),
+    (lambda p, f, pet: (+p)['KNOWS':](f)[f['name'] == 'cy'], lambda p, f, pet: +p['KNOWS':](f)[f['name'] == 'cy']),
+    (lambda p, f, pet: (+p['KNOWS':](f)), lambda p, f, pet: +p['KNOWS':](f)),
+    (lambda p, f, pet: (+p['KNOWS':](f))['OWNS':](pet), lambda p, f, pet: +p['KNOWS':](f)['OWNS':](pet)),
+])
+def test_the_plus_may_sit_on_the_opening_node(graph, labels, wrapped, plain):
+    P, Pet = labels
+
+    def rows(build):
+        p, friend, pet = P(), P(), Pet()
+        part = build(p, friend, pet)
+        columns = [p['name'], friend['name']] + ([pet['kind']] if pet in set(part.pattern.variables()) else [])
+        return p[part, columns]()
+
+    assert rows(wrapped) == rows(plain)
+    assert any(None in row for row in rows(wrapped))
+
+
+def test_a_sign_on_a_node_still_sorts_by_its_property(labels):
+    P, _Pet = labels
+    p = P()
+    assert p[p['name'], (+p)['name']]() == [("ann",), ("bo",), ("cy",), ("dee",)]
+    assert p[p['name'], (-p)['name']]() == [("dee",), ("cy",), ("bo",), ("ann",)]
+
+
+def test_an_optional_part_does_not_run_or_unpack(labels):
+    P, _Pet = labels
+    p = P()
+    with pytest.raises(TypeError, match="cannot run on its own"):
+        (+p)['KNOWS'](P())()
+    with pytest.raises(TypeError, match="not iterable|must be an iterable"):
+        [*(+p)['KNOWS'](P())]
+    with pytest.raises(TypeError, match="not iterable|must be an iterable"):
+        [*+p]
+
+
 def test_counting_over_an_optional_part(graph, labels):
     P, Pet = labels
     p = P()
