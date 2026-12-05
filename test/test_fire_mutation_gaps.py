@@ -628,3 +628,60 @@ def test_nulls_sort_last_ascending_and_first_descending(people):
     x = people.label("User")()
     assert [n for (n,) in x[x['name'], +x['age']]()] == ["bob", "ann", "cy", "fay"]
     assert [n for (n,) in x[x['name'], -x['age']]()] == ["fay", "cy", "ann", "bob"]
+
+
+# --- second mutmut pass ---------------------------------------------------------------------
+
+
+def test_matches_iterate_and_print_their_bindings(people):
+    User = people.label("User")
+    x, y = User("x"), User("y")
+    [match] = x['R':](y)[x['name'] == 'ann']()
+    keys = list(match)
+    assert len(keys) == len(match) == 3 and keys[0] is x and keys[1] is y and isinstance(keys[2], Rel)
+    assert repr(match) == "Match(x: 'ann', y: 'bob', Rel('R'): 'e1')"
+    [lonely] = x[x['name'] == 'fay', +x['R':](y)]()
+    assert repr(lonely) == "Match(x: 'fay', y: None, Rel('R'): None)"
+
+
+def test_totals_mixing_decimals_and_floats():
+    x = numbers(Decimal("1.5"), 0.5)()
+    assert x[total(x['v'])]() == [(2.0,)]
+
+
+def test_ordering_by_an_optional_node_puts_missing_ones_last(people):
+    User = people.label("User")
+    x, y = User(), User()
+    query = Pattern.starting_at(x).optional(x['R':](y)).select({'x': x['name']})
+    assert [row['x'] for row in query.order_by(y)()] == ["cy", "ann", "bob", "fay"]
+    assert [row['x'] for row in query.order_by(-y)()] == ["fay", "bob", "ann", "cy"]
+
+
+def test_joining_keeps_both_sides(people):
+    User = people.label("User")
+    x, y, z, w = User(), User(), User(), User()
+    left, right = x['R':](y), y['R':](z)[z['age'] > 25]
+    joined = left & right
+    assert names(joined[x['name']]()) == ["ann", "bob"]  # cy -> ann -> bob fails z's age
+    assert names((left & right)['R':](w)[w['name']]()) == ["ann", "bob"]
+    assert (left & right.distinct()).is_distinct and (left.distinct() & right).is_distinct
+    assert (left & right.simple()).is_simple and (left.simple() & right).is_simple
+    with_optional = Pattern.starting_at(x) & Pattern.starting_at(x).optional(x['R':](y))
+    assert len(with_optional.optionals) == 1
+    unbound = NodeVar()
+    assert names((Pattern.starting_at(unbound) & x['R':](y))[y['name']]()) == sorted(names(x['R':](y)[y['name']]()) * 4)
+    assert names((x['R':](y) & Pattern.starting_at(unbound))[y['name']]()) == sorted(names(x['R':](y)[y['name']]()) * 4)
+
+
+def test_an_optional_part_without_a_graph(people):
+    User = people.label("User")
+    x = User()
+    z, w = NodeVar(), NodeVar()
+    rows = x[x['name'] == 'ann', +z['R':](w), w['name']]()
+    assert sorted(rows, key=repr) == [("ann",), ("bob",), ("cy",)]
+
+
+def test_a_label_takes_a_parallel_edge_list(mixed):
+    A = mixed.label("A")
+    y = NodeVar()
+    assert names(A[[RelType("R")]](y)[y['name']]()) == ["b", "c"]

@@ -267,7 +267,7 @@ class OrderKey:
     """
 
     def __init__(self, expr: Expr, descending: bool) -> None:
-        self.expr = expr.inner if isinstance(expr, Distinct) else expr
+        self.expr = expr
         self.descending = descending
 
     def _signed(self, value):
