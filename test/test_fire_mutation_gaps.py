@@ -685,3 +685,20 @@ def test_a_label_takes_a_parallel_edge_list(mixed):
     A = mixed.label("A")
     y = NodeVar()
     assert names(A[[RelType("R")]](y)[y['name']]()) == ["b", "c"]
+
+
+def test_a_compound_condition_waits_for_the_variables_on_both_sides(people):
+    User = people.label("User")
+    x, y = User(), User()
+    rows = x['R':](y)[(y['age'] > 25) & (x['age'] > 0), x['name']]()
+    assert names(rows) == ["bob", "cy"]
+    rows = x['R':](y)[(y['age'] > 25) | (x['name'] == 'zed'), x['name']]()
+    assert names(rows) == ["bob", "cy"]
+
+
+def test_a_nested_exists_keeps_track_of_an_outer_variable(people):
+    User = people.label("User")
+    x, w = User(), User()
+    reaches_w_from_ann = User[{'name': 'ann'}]['R':](w).exists()
+    outer = User()['R':](User())[reaches_w_from_ann].exists()
+    assert names(x['R':](w)[outer, w['name']]()) == ["bob"]
