@@ -347,8 +347,7 @@ class OptionalHop:
         return +self.hop(target)
 
     def __rshift__(self, other):
-        result = self.hop >> other
-        return OptionalHop(result) if isinstance(result, PendingHop) else +result
+        return +(self.hop >> other)  # a PendingHop's + is an OptionalHop
 
 
 class OptionalMatch:
