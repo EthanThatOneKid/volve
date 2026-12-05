@@ -2,7 +2,7 @@
 
 import pytest
 
-from volve.fire import Graph, Rel, RelType
+from volve.fire import Graph, Pattern, Rel, RelType
 
 FRIENDS, KNOWS = RelType("FRIENDS"), RelType("KNOWS")
 ACTED_IN, DIRECTED, WIN = RelType("ACTED_IN"), RelType("DIRECTED"), RelType("WIN")
@@ -186,3 +186,36 @@ def test_shovel_needs_a_bound_label():
     from volve.fire import Label
     with pytest.raises(ValueError, match="graph.label"):
         Label("Person") << {'name': 'Alice'}
+
+
+@pytest.mark.parametrize("build, message", [
+    (lambda U: Pattern.starting_at(U()), "at least one hop"),
+    (lambda U: (x := U())['R':](U())[x['name']], "shovelled into a graph"),
+])
+def test_shovel_rejects_patterns_it_cannot_write(people, build, message):
+    User = people.label("User")
+    with pytest.raises(TypeError, match=message):
+        User << build(User)
+
+
+def test_a_bad_edge_property_stops_the_whole_shovel(people):
+    # FRIENDS would be written first if the KNOWS values were only checked on write.
+    User = people.label("User")
+    before = len(people.edges())
+    with pytest.raises(TypeError, match="not supported"):
+        User << User()[[FRIENDS, KNOWS[{'since': [1, 2]}]]](User())
+    assert len(people.edges()) == before
+
+
+def test_shovel_keeps_conditions_after_edge_properties(people):
+    User = people.label("User")
+    x, y = User[{'name': 'Ann'}], User()
+    User <<= x[KNOWS[{'since': 2024}]:](y)[y['name'] == 'Di']
+    assert [(e.source, e.target, dict(e.properties)) for e in people.edges("KNOWS")] == [("Ann", "Di", {"since": 2024})]
+
+
+def test_shovel_honours_simple(people):
+    User = people.label("User")
+    User <<= User()['SELF':](User()).simple()
+    assert all(e.source != e.target for e in people.edges("SELF"))
+    assert len(people.edges("SELF")) == 12
