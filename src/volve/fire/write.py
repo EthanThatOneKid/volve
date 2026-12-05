@@ -31,7 +31,7 @@ def create_edges(graph: Graph, pattern: Pattern) -> list:
         conditions.append(condition)
 
     from .match import Env, match_scope
-    nodes_only = Pattern(nodes=pattern.nodes, conditions=tuple(conditions), graph=graph)
+    nodes_only = Pattern(nodes=pattern.nodes, conditions=tuple(conditions))
     nodes_only.validate()
     envs = list(match_scope(nodes_only, Env(graph), pattern.is_simple))
     created = []

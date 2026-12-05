@@ -100,7 +100,9 @@ def arithmetic(op: str, left: object, right: object):
         return left + right
     if op == "-":
         return left - right
-    return left * right
+    if op == "*":
+        return left * right
+    raise ValueError(f"unknown operator {op!r}")
 
 
 def distinct_key(value: object) -> tuple:

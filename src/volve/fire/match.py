@@ -34,11 +34,13 @@ def _candidates(graph: Graph, variable: NodeVar) -> list[Node]:
     return graph.nodes(None if variable._label is None else variable._label.name)
 
 
-def _fits(variable: NodeVar, node: Node, env: Env, nodes: tuple, simple: bool) -> bool:
+def _fits(variable: NodeVar, node: Node, env: Env, simple: bool) -> bool:
     if variable._label is not None and variable._label.name not in node.labels:
         return False
     if simple:
-        return not any(other is not variable and other in env and env[other].id == node.id for other in nodes)
+        # Every node bound so far counts, including those bound outside an optional part.
+        return not any(isinstance(other, NodeVar) and other is not variable and isinstance(bound, Node)
+                       and bound.id == node.id for other, bound in env.items())
     return True
 
 
@@ -93,7 +95,7 @@ def match_scope(pattern: Pattern, env: Env, simple: bool, conditions: tuple | No
                     bound = env.bind((hop.rel, edge))
                 else:
                     node = env.graph.node(far_id)
-                    if not _fits(far, node, env, nodes, simple):
+                    if not _fits(far, node, env, simple):
                         continue
                     bound = env.bind((hop.rel, edge), (far, node))
                 yield from search(bound, rest, waiting, used | {edge.id})
@@ -106,7 +108,7 @@ def match_scope(pattern: Pattern, env: Env, simple: bool, conditions: tuple | No
             return
         start = min(free, key=lambda v: len(_candidates(env.graph, v)))
         for node in _candidates(env.graph, start):
-            if _fits(start, node, env, nodes, simple):
+            if _fits(start, node, env, simple):
                 yield from search(env.bind((start, node)), hops, waiting, used)
 
     yield from search(env, pattern.hops, pending, frozenset())

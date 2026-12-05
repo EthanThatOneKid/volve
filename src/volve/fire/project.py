@@ -96,7 +96,7 @@ def project(pattern: Pattern, envs: list) -> list:
 
             def value(expr, group):
                 if contains_aggregate(expr):
-                    return aggregate(expr.inner if isinstance(expr, Distinct) else expr, group)
+                    return aggregate(expr, group)
                 return expr.evaluate(group[0])
 
             for group in groups.values():
