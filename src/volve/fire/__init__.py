@@ -2,7 +2,7 @@
 
 from .expr import Condition, avg, collect, count, greatest, least, matches, total
 from .graph import Edge, Graph, Node
-from .pattern import Label, NodeVar, Pattern, Rel
+from .pattern import Label, NodeVar, Pattern, Rel, RelType
 from .project import Match
 
 __all__ = [
@@ -15,6 +15,7 @@ __all__ = [
     "NodeVar",
     "Pattern",
     "Rel",
+    "RelType",
     "avg",
     "collect",
     "count",

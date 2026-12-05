@@ -103,6 +103,7 @@ class Graph:
         self._out: dict[tuple[str, str], list[str]] = {}
         self._in: dict[tuple[str, str], list[str]] = {}
         self._next_edge = 1
+        self._next_node = 1
 
     def add_node(self, id: str, labels: str | Iterable[str] = (),
                  properties: Mapping[str, object] | None = None) -> Node:
@@ -116,6 +117,12 @@ class Graph:
         for label in sorted(labelset):
             self._by_label.setdefault(label, []).append(id)
         return node
+
+    def create_node(self, labels: str | Iterable[str] = (), properties: Mapping[str, object] | None = None) -> Node:
+        """Add a node with a generated id (``n1``, ``n2``, ...)."""
+        while f"n{self._next_node}" in self._nodes:
+            self._next_node += 1
+        return self.add_node(f"n{self._next_node}", labels, properties)
 
     def add_edge(self, source: str | Node, type: str, target: str | Node,
                  properties: Mapping[str, object] | None = None, *, id: str | None = None) -> Edge:

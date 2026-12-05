@@ -71,8 +71,37 @@ r['quantity']    <=>  r.quantity
 # An edge variable can appear in only one hop
 # So a pattern cannot be reused inside itself, as in p[+p]: build it again
 
+EDGE TYPES
+# An edge type can be an object, like a label
+from volve import RelType
+KNOWS, FRIENDS, WIN = RelType('KNOWS'), RelType('FRIENDS'), RelType('WIN')
+x[KNOWS:](y)                 <=>  (x)-[:KNOWS]->(y)
+r = KNOWS()                  # a fresh edge variable, like Rel('KNOWS')
+x[KNOWS[{'since': 2024}]](y) <=>  (x)-[:KNOWS {since: 2024}]-(y)
+x[KNOWS | FRIENDS](y)        <=>  (x)-[:KNOWS|FRIENDS]-(y)
+x[[KNOWS, FRIENDS]](y)       <=>  (x)-[:KNOWS]-(y), (x)-[:FRIENDS]-(y)    # both edges
+x[~WIN](y)                   <=>  WHERE NOT (x)-[:WIN]-(y)    # y stays unbound
+# A chain cannot continue after a negated hop: join another pattern with &
+
 JOINS
 p & q            <=>  comma-separated paths in one MATCH
+
+PLY
+# >> joins a stem (a node and an edge) to what follows, which must start with a node
+x['R':] >> y['S':] >> z      ===  x['R':](y)['S':](z)
+my_friends = (u := User())['FRIENDS_WITH':]
+friends_of_friends = (f := User())['FRIENDS_WITH':](ff := User())
+my_friends >> friends_of_friends
+stem >>= y['S':](z)          ===  stem = stem >> y['S':](z)
+
+SHOVEL
+# << writes into the graph a label is bound to, and returns the label
+User <<= {'name': 'Dan', 'age': 22}          # a node, with a generated id
+User <<= (User[{'name': 'Dan'}])['FRIENDS_WITH':](User[{'name': 'Alice'}])
+# Like MATCH ... CREATE: the nodes are matched, every hop is created
+# Shovelling the same pattern twice creates the edges twice
+# An undirected hop is created left to right; an edge filter gives the new edge its properties
+User <<= (User[{'name': 'Dan'}])[[FRIENDS, KNOWS[{'since': 2024}]]](User[{'name': 'Bob'}])
 
 BINDING
 # A variable binds one node (or edge) and keeps that binding across hops
@@ -261,10 +290,10 @@ UNRESOLVED (THESE RAISE)
 #? Variable-length and shortest paths: [...], [*_], shortestPath (lines 4822-4836)
 #? Attribute access: u.name, _.name (lines 4950-4998)
 #? _['name'] meaning "the current row" in a projection (line 4721)
-#? Negated or typed relationships: r:=~_['ACTED_IN'], type(r) (lines 4725-4730)
+#? type(r) on an edge variable (lines 4725-4730); negated hops are x[~R](y)
 #? One label unpacked into several variables (lines 4776, 4812)
 #? Filtering on an aggregate, WITH ... WHERE (lines 4839-4847)
-#? CREATE written as a query: Person('john') |= ... (lines 5033-5041)
+#? Update and delete; Person('john') |= ... (lines 5033-5041). Creating is <<
 
 # Also untouched: the relational (WATER) join notations (--, -+, >>, |-), |=
 # assignment and type coercion such as Orders |= int(...), and union of patterns
