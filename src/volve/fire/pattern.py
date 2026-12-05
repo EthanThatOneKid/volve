@@ -24,7 +24,7 @@ from dataclasses import dataclass, replace
 
 from ..air.logex import Logex
 from ..air.nom import Nom
-from .expr import (ALIAS_HINT, Aggregate, AllOf, AnyOf, Arithmetic, Condition, Distinct, Exists, Expr,
+from .expr import (ALIAS_HINT, Aggregate, AllOf, AnyOf, Condition, Distinct, Exists, Expr,
                    Membership, Negation, OrderKey, PropertyRef, Variable, compare, require_condition)
 from .graph import Graph
 
@@ -420,21 +420,6 @@ def split_conditions(pattern) -> tuple:
     return tuple(early), tuple(late)
 
 
-def _hops_in(part):
-    """Every hop of a pattern or condition, including optional and exists parts."""
-    if isinstance(part, Pattern):
-        yield from part.hops
-        for inner in (*part.optionals, *part.conditions):
-            yield from _hops_in(inner)
-    elif isinstance(part, (AllOf, AnyOf)):
-        yield from _hops_in(part._left)
-        yield from _hops_in(part._right)
-    elif isinstance(part, Negation):
-        yield from _hops_in(part._inner)
-    elif isinstance(part, Exists):
-        yield from _hops_in(part.pattern)
-
-
 def _exists_in(condition) -> list:
     """The sub-patterns a condition tests for, not looking inside them."""
     if isinstance(condition, (AllOf, AnyOf)):
@@ -462,13 +447,9 @@ def _check_edge_scopes(pattern, outer: tuple = ()) -> None:
 
 
 def contains_aggregate(expr) -> bool:
-    if isinstance(expr, Aggregate):
-        return True
-    if isinstance(expr, Distinct):
-        return contains_aggregate(expr.inner)
-    if isinstance(expr, Arithmetic):
-        return contains_aggregate(expr.left) or contains_aggregate(expr.right)
-    return False
+    # Arithmetic refuses aggregates when it is built, and only properties and variables
+    # can be made distinct, so an aggregate is never nested.
+    return isinstance(expr, Aggregate)
 
 
 @dataclass(frozen=True, eq=False)
@@ -661,10 +642,6 @@ class Pattern:
 
     def validate(self) -> None:
         """Reject patterns whose meaning would be unclear, before they run."""
-        hops = _unique(_hops_in(self))
-        if len(_unique(hop.rel for hop in hops)) != len(hops):
-            raise ValueError("an edge variable can appear in only one hop, "
-                             "counting hops inside optional and exists parts")
         _check_edge_scopes(self)
         required = set(self.variables())
         visible = set(required)
@@ -680,8 +657,6 @@ class Pattern:
         items = [] if self.selection is None else [expr for _, expr in self.selection]
         for expr in (*items, *(key.expr for key in self.order)):
             _check_bound(expr.variables(), visible, expr)
-            if isinstance(expr, Arithmetic) and contains_aggregate(expr):
-                raise ValueError("arithmetic over aggregates is not supported yet")
         names = [name for name, _ in self.selection or () if name is not None]
         if len(names) != len(set(names)):
             raise ValueError("column names must be unique")
