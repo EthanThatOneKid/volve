@@ -50,14 +50,15 @@ def _steps(env: Env, hop: Hop) -> Iterator[tuple[Edge, NodeVar, str]]:
     if not from_source and direction != "any":
         direction = "in" if direction == "out" else "out"
     node_id = env[near].id
-    if direction in ("out", "any"):
-        for edge in env.graph.outgoing(node_id, hop.rel._type):
-            yield edge, far, edge.target
-    if direction in ("in", "any"):
-        for edge in env.graph.incoming(node_id, hop.rel._type):
-            if direction == "any" and edge.source == edge.target:
-                continue  # an undirected hop matches a self-loop once
-            yield edge, far, edge.source
+    for type in hop.rel._types:
+        if direction in ("out", "any"):
+            for edge in env.graph.outgoing(node_id, type):
+                yield edge, far, edge.target
+        if direction in ("in", "any"):
+            for edge in env.graph.incoming(node_id, type):
+                if direction == "any" and edge.source == edge.target:
+                    continue  # an undirected hop matches a self-loop once
+                yield edge, far, edge.source
 
 
 def match_scope(pattern: Pattern, env: Env, simple: bool, conditions: tuple | None = None) -> Iterator[Env]:

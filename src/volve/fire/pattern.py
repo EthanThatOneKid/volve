@@ -7,6 +7,15 @@
 ``x['R':](y)`` follows an edge out of x, ``x[:'R'](y)`` follows one into x, and
 ``x['R'](y)`` ignores direction. An edge variable ``r = Rel('R')`` can stand in for
 the string in all three.
+
+Edge types can also be objects, like labels: with ``KNOWS = RelType('KNOWS')``,
+``x[KNOWS](y)`` is a hop, ``KNOWS()`` an edge variable, ``KNOWS[{'since': 2024}]`` a
+filtered one, ``x[A | B](y)`` follows either type and ``x[~A](y)`` requires that no
+such edge exists. ``x[[A, B]](y)`` needs both edges between the same two nodes.
+
+Ply ``>>`` splits a chain into stems: ``x['R'] >> y['S'] >> z`` is ``x['R'](y)['S'](z)``.
+Shovel ``<<`` writes: ``Person << {'name': 'Alice'}`` adds a node, and
+``Person << x['R'](y)`` adds an R edge between every x and y that match.
 """
 
 from __future__ import annotations
@@ -35,9 +44,27 @@ class Label:
         """``User[{'name': 'Alice'}]`` is a filtered variable; ``User['R':]`` starts a hop."""
         if isinstance(item, dict):
             return NodeVar(self, filters=item)
-        if isinstance(item, (str, slice)):
+        if isinstance(item, (str, slice, RelType, NegatedRelType)) or _is_rel_list(item):
             return NodeVar(self)[item]
         raise TypeError(f"{ALIAS_HINT} Got {self.name}[{item!r}].")
+
+    def __lshift__(self, item):
+        """Shovel: ``Person << {'name': 'Alice'}`` adds a node; ``Person << pattern`` adds its edges.
+
+        Returns the label, so ``Person <<= ...`` keeps ``Person`` and shovels chain.
+        """
+        if self.graph is None:
+            raise ValueError(f"{self.name} is not bound to a graph; build it with graph.label({self.name!r})")
+        if isinstance(item, dict):
+            self.graph.create_node(self.name, item)
+        elif isinstance(item, Pattern):
+            from .write import create_edges
+            create_edges(self.graph, item)
+        elif isinstance(item, (PendingHop, OptionalHop)):
+            item._incomplete()
+        else:
+            raise TypeError(f"shovel a dict of properties or a pattern into {self.name}, not {item!r}")
+        return self
 
     def __eq__(self, other):
         raise TypeError(ALIAS_HINT)
@@ -98,14 +125,88 @@ class NodeVar(Variable):
         return self._name or (f"{self._label.name}()" if self._label else "()")
 
 
+class RelType:
+    """An edge type such as ``KNOWS``, the edge counterpart of a label.
+
+    ``x[KNOWS](y)`` hops over it, ``KNOWS()`` is a fresh edge variable,
+    ``KNOWS[{'since': 2024}]`` a filtered one, ``A | B`` either type and ``~A`` none.
+    """
+
+    def __init__(self, *types: str) -> None:
+        if not types or not all(isinstance(t, str) and t for t in types):
+            raise TypeError("a relationship type is a non-empty string")
+        self._types = _unique_strings(types)
+
+    def __call__(self, name: str | None = None) -> Rel:
+        return Rel(self, name=name)
+
+    def __getitem__(self, filters):
+        if not isinstance(filters, dict):
+            raise TypeError(f"{self!r}[...] takes a dict of edge properties, got {filters!r}")
+        return Rel(self, filters)
+
+    def __or__(self, other):
+        if isinstance(other, str):
+            other = RelType(other)
+        if not isinstance(other, RelType):
+            return NotImplemented
+        return RelType(*self._types, *other._types)
+
+    def __ror__(self, other):
+        if isinstance(other, str):
+            return RelType(other) | self
+        return NotImplemented
+
+    def __invert__(self):
+        return NegatedRelType(self)
+
+    def __eq__(self, other):
+        raise TypeError("compare an edge variable's properties, not an edge type: r = KNOWS(), then r['since']")
+
+    __ne__ = __eq__
+    __hash__ = object.__hash__
+
+    def __iter__(self):
+        raise TypeError("an edge type cannot be iterated; for several edges at once write x[[A, B]](y)")
+
+    def __repr__(self) -> str:
+        return " | ".join(self._types)
+
+
+class NegatedRelType:
+    """``~KNOWS`` in a hop: ``x[~KNOWS](y)`` keeps x only when no such edge reaches a y."""
+
+    def __init__(self, type: RelType) -> None:
+        self.type = type
+
+    def __invert__(self):
+        return self.type
+
+    def __repr__(self) -> str:
+        return f"~{self.type!r}" if len(self.type._types) == 1 else f"~({self.type!r})"
+
+
+def _unique_strings(items) -> tuple:
+    return tuple(dict.fromkeys(items))
+
+
 class Rel(Variable):
     """An edge variable: ``(r := Rel('ORDERS'))`` then ``x[r:](y)`` and ``r['quantity']``."""
 
-    def __init__(self, type: str, filters: dict | None = None, name: str | None = None) -> None:
-        if not isinstance(type, str) or not type:
-            raise TypeError("a relationship type is a non-empty string")
-        self._type, self._name = type, name
-        self._filters = tuple(_filter(self, k, v) for k, v in (filters or {}).items())
+    def __init__(self, type: str | RelType, filters: dict | None = None, name: str | None = None) -> None:
+        if isinstance(type, RelType):
+            self._types = type._types
+        elif isinstance(type, str) and type:
+            self._types = (type,)
+        else:
+            raise TypeError("a relationship type is a non-empty string or an edge type")
+        self._name = name
+        self._props = dict(filters or {})
+        self._filters = tuple(_filter(self, k, v) for k, v in self._props.items())
+
+    @property
+    def _type(self) -> str:
+        return "|".join(self._types)
 
     def __getitem__(self, item):
         if isinstance(item, str):
@@ -116,10 +217,33 @@ class Rel(Variable):
         return self._name or f"Rel({self._type!r})"
 
 
+_HOP_ITEMS = (str, Rel, RelType)
+
+
+def _is_rel_list(item) -> bool:
+    """``[A, 'B', KNOWS[{...}], {'C': {...}}]``: several edges between the same two nodes."""
+    return isinstance(item, list) and bool(item) and all(
+        isinstance(x, _HOP_ITEMS) or (isinstance(x, dict) and x and all(
+            isinstance(k, str) and isinstance(v, dict) for k, v in x.items())) for x in item)
+
+
+def _rels(spec) -> tuple:
+    """The edge variables one hop position stands for."""
+    if isinstance(spec, Rel):
+        return (spec,)
+    if isinstance(spec, (str, RelType)):
+        return (Rel(spec),)
+    if isinstance(spec, dict):
+        return tuple(Rel(type, props) for type, props in spec.items())
+    if _is_rel_list(spec):
+        return tuple(rel for inner in spec for rel in _rels(inner))
+    raise TypeError(f"cannot use {spec!r} as a relationship")
+
+
 def _hop_spec(item: slice):
     """``'R':`` is outgoing and ``:'R'`` incoming. Returns None for a limit/skip slice."""
     ends = (item.start, item.stop)
-    if not any(isinstance(end, (str, Rel)) for end in ends):
+    if not any(isinstance(end, (*_HOP_ITEMS, NegatedRelType)) or _is_rel_list(end) for end in ends):
         return None
     if item.step is not None or (item.start is not None and item.stop is not None):
         raise TypeError("a hop is x['R':](y) or x[:'R'](y); a slice cannot name two relationships")
@@ -137,29 +261,70 @@ class Hop:
     direction: str
 
 
+def _target(target) -> NodeVar:
+    if target is None:
+        return NodeVar()
+    if isinstance(target, Label):
+        return NodeVar(target)
+    if not isinstance(target, NodeVar):
+        raise TypeError(f"a hop target is a label, a node variable or empty, got {target!r}")
+    return target
+
+
 class PendingHop:
-    """``x['R':]`` waiting for its target."""
+    """``x['R':]`` waiting for its target. ``x[[A, B]]`` waits with two edges."""
 
     def __init__(self, source: Pattern, rel, direction: str) -> None:
         assert direction in _DIRECTIONS
+        if source.tail is None:
+            raise TypeError("a hop cannot continue after a negated hop x[~R](y); start a new pattern and join it with &")
         self.source = source
-        self.rel = rel if isinstance(rel, Rel) else Rel(rel)
+        self.negated = isinstance(rel, NegatedRelType)
+        self.rels = (Rel(rel.type),) if self.negated else _rels(rel)
         self.direction = direction
 
+    @property
+    def rel(self) -> Rel:
+        return self.rels[0]
+
     def __call__(self, target=None) -> Pattern:
-        if target is None:
-            target = NodeVar()
-        elif isinstance(target, Label):
-            target = NodeVar(target)
-        if not isinstance(target, NodeVar):
-            raise TypeError(f"a hop target is a label, a node variable or empty, got {target!r}")
-        return self.source._add_hop(Hop(self.source.tail, self.rel, target, self.direction))
+        target = _target(target)
+        if self.negated:
+            tail = self.source.tail
+            sub = Pattern.starting_at(tail)._add_hop(Hop(tail, self.rel, target, self.direction))
+            return replace(self.source.where(Negation(Exists(sub))), tail=None)
+        result = self.source
+        for rel in self.rels:
+            result = result._add_hop(Hop(self.source.tail, rel, target, self.direction))
+        return result
+
+    def __rshift__(self, other):
+        """Ply: ``x['R'] >> y`` is ``x['R'](y)``. The right side must start with a node."""
+        if isinstance(other, (Label, NodeVar)):
+            return self(other)
+        if isinstance(other, PendingHop):
+            joined = self(other.source.nodes[0]) & other.source
+            return PendingHop._continuing(joined, other)
+        if isinstance(other, Pattern):
+            if not other.nodes:
+                raise TypeError("the right side of >> must start with a node")
+            return self(other.nodes[0]) & other
+        if isinstance(other, (OptionalHop, OptionalMatch)):
+            raise TypeError("an optional part cannot follow >>; put + in front of the whole chain")
+        raise TypeError(f"the right side of >> must start with a node, like y or y['R'], not {other!r}")
+
+    @staticmethod
+    def _continuing(source: Pattern, hop: PendingHop) -> PendingHop:
+        result = object.__new__(PendingHop)
+        result.source, result.rels, result.negated, result.direction = source, hop.rels, hop.negated, hop.direction
+        return result
 
     def __pos__(self):
         return OptionalHop(self)
 
     def _incomplete(self, *args):
-        raise TypeError(f"the hop {self.rel._type!r} needs a target: x[{self.rel._type!r}](y). "
+        name = self.rel._type
+        raise TypeError(f"the hop {name!r} needs a target: x[{name!r}](y) or x[{name!r}] >> y. "
                         "To read a property, index a variable rather than a pattern.")
 
     __getitem__ = __iter__ = __bool__ = __eq__ = __ne__ = _incomplete
@@ -180,6 +345,10 @@ class OptionalHop:
 
     def __call__(self, target=None) -> OptionalMatch:
         return +self.hop(target)
+
+    def __rshift__(self, other):
+        result = self.hop >> other
+        return OptionalHop(result) if isinstance(result, PendingHop) else +result
 
 
 class OptionalMatch:
@@ -430,7 +599,8 @@ class Pattern:
 
     def __getitem__(self, item):
         # An edge variable the pattern has not bound yet starts a hop; a bound one is selected.
-        if isinstance(item, str) or (isinstance(item, Rel) and item not in set(self.all_variables())):
+        if isinstance(item, (str, RelType, NegatedRelType)) or _is_rel_list(item) or (
+                isinstance(item, Rel) and item not in set(self.all_variables())):
             return PendingHop(self, item, "any")
         if isinstance(item, slice):
             hop = _hop_spec(item)
@@ -474,6 +644,9 @@ class Pattern:
 
     def __or__(self, other):
         raise TypeError("a union of patterns is not supported yet; | combines conditions")
+
+    def __rshift__(self, other):
+        raise TypeError("the left side of >> is a stem that ends in an edge, like x['R'] >> y")
 
     def __invert__(self):
         return Negation(Exists(self))
