@@ -449,3 +449,17 @@ def test_matcher_agrees_with_brute_force(shape, seed):
             pattern = pattern.simple()
         got = sorted(tuple(m[variables[n]].id for n in names) + tuple(m[r].id for r in rels) for m in pattern())
         assert got == expected, (pattern, simple)
+
+
+def test_simple_applies_inside_optional_parts():
+    g = Graph()
+    g.add_node("a", "N")
+    g.add_node("b", "N")
+    g.add_edge("a", "R", "b")
+    g.add_edge("b", "R", "a")
+    N = g.label("N")
+    x, y, z = N(), N(), N()
+    loose = x['R':](y)[+y['R':](z), x, z]()
+    strict = x['R':](y).simple()[+y['R':](z), x, z]()
+    assert [(a.id, c.id) for a, c in loose] == [("a", "a"), ("b", "b")]
+    assert [(a.id, c) for a, c in strict] == [("a", None), ("b", None)]
