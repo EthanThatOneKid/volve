@@ -1,22 +1,14 @@
 # Contributing to Volve
 
-***
-
 **This document lays out the general guidelines, rules, and recommendations for contributors to follow. If you are interested in contributing, this is the right place to start.**
-
-***
 
 ## Introduction
 
 Welcome! First, we appreciate your interest in contributing. This project is still in early stages of development, so finding something to work on as a new contributor might feel a bit tedious. We hope to get that sorted out as the library takes its form. For now, it may be some time before issues and more definitive documentation are available to work with.
 
-***
-
 ## AI Usage (Generated Code)
 
 We are not against the usage of AI to help with development, with the exception that every line of code must be audited, tested, and understood by the contributor before submitting a PR. Doing so helps with the reviewing process, and makes it much more likely that the changes will be accepted or receive feedback. Thank you for understanding.
-
-***
 
 ## Code/Comment Guide
 
