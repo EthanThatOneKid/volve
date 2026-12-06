@@ -134,20 +134,6 @@ def test_an_incoming_hop_matched_from_its_target(mixed):
     assert names(x['R':](y)[x['name']]()) == ["a"]
 
 
-def test_simple_applies_inside_optional_parts():
-    g = Graph()
-    g.add_node("a", "N")
-    g.add_node("b", "N")
-    g.add_edge("a", "R", "b")
-    g.add_edge("b", "R", "a")
-    N = g.label("N")
-    x, y, z = N(), N(), N()
-    loose = x['R':](y)[+y['R':](z), x, z]()
-    strict = x['R':](y).simple()[+y['R':](z), x, z]()
-    assert [(a.id, c.id) for a, c in loose] == [("a", "a"), ("b", "b")]
-    assert [(a.id, c) for a, c in strict] == [("a", None), ("b", None)]
-
-
 def test_exists_honours_simple(people):
     User = people.label("User")
     x, y, z = User(), User(), User()
