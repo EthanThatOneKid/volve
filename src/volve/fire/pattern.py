@@ -409,6 +409,7 @@ class Pattern:
         return Exists(self)
 
     def _slice(self, item: slice) -> Pattern:
+        """``p[skip:skip + limit]``: skip and limit the results, once."""
         if self.skip or self.limit is not None:
             raise TypeError("this pattern is already limited")
         start, stop = item.start or 0, item.stop
@@ -454,6 +455,7 @@ class Pattern:
         raise TypeError(f"cannot use {item!r} in a query")
 
     def __getitem__(self, item: object) -> Pattern | PendingHop:
+        """Start a hop, or add the items in the brackets (conditions, optional parts, selection)."""
         # An edge variable the pattern has not bound yet starts a hop; a bound one is selected.
         if isinstance(item, str) or (isinstance(item, Rel) and item not in set(self.all_variables())):
             return PendingHop(self, item, "any")
