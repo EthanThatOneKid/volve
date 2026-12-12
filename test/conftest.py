@@ -6,6 +6,7 @@ from volve.fire import Graph
 
 
 def make_social() -> Graph:
+    """Six users; Frank has no age. FRIENDS_WITH edges form a few triangles."""
     g = Graph()
     for name, age in [("alice", 34), ("bob", 27), ("carol", 41), ("dave", 19), ("erin", 52), ("frank", None)]:
         g.add_node(name, "User", {"name": name.title(), "age": age})
@@ -16,6 +17,7 @@ def make_social() -> Graph:
 
 
 def make_movies() -> Graph:
+    """People who ACTED_IN movies, after the Neo4j movies example."""
     g = Graph()
     people = {"keanu": "Keanu Reeves", "carrie": "Carrie-Anne Moss", "hugo": "Hugo Weaving",
               "natalie": "Natalie Portman", "tom": "Tom Hanks", "meg": "Meg Ryan"}
@@ -53,14 +55,17 @@ def make_shop() -> Graph:
 
 @pytest.fixture
 def social() -> Graph:
+    """A fresh copy of make_social()."""
     return make_social()
 
 
 @pytest.fixture
 def movies() -> Graph:
+    """A fresh copy of make_movies()."""
     return make_movies()
 
 
 @pytest.fixture
 def shop() -> Graph:
+    """A fresh copy of make_shop()."""
     return make_shop()

@@ -2,6 +2,8 @@
 
 import itertools
 import random
+from collections.abc import Callable
+from typing import Any
 
 import pytest
 
@@ -11,11 +13,13 @@ from volve.fire import Graph, Label, NodeVar, Pattern, Rel, avg, collect, count,
 _ = Nom()
 
 
-def ids(rows):
+def ids(rows: list[Any]) -> list[tuple[str, ...]]:
+    """The node ids of each row of nodes."""
     return [tuple(node.id for node in row) for row in rows]
 
 
-def chain(*edges, label="N") -> Graph:
+def chain(*edges: tuple[str, str], label: str = "N") -> Graph:
+    """A graph with one R edge per (source, target) pair, adding nodes as needed."""
     g = Graph()
     for edge in edges:
         for node in edge:
@@ -28,7 +32,7 @@ def chain(*edges, label="N") -> Graph:
 # --- binding and backtracking -------------------------------------------------------------
 
 
-def test_a_variable_keeps_its_binding_across_hops():
+def test_a_variable_keeps_its_binding_across_hops() -> None:
     # Only a->b->c closes back to a; a->b->d is a dead end the search must back out of.
     N = chain(("a", "b"), ("b", "c"), ("c", "a"), ("b", "d")).label("N")
     x, y, z = N(), N(), N()
@@ -36,7 +40,7 @@ def test_a_variable_keeps_its_binding_across_hops():
     assert ids(triangle[x, y, z]) == [("a", "b", "c"), ("b", "c", "a"), ("c", "a", "b")]
 
 
-def test_branching_patterns_share_the_start_variable():
+def test_branching_patterns_share_the_start_variable() -> None:
     N = chain(("a", "b"), ("a", "c")).label("N")
     x, y, z = N(), N(), N()
     fork = x['R':](y) & x['R':](z)
@@ -44,7 +48,7 @@ def test_branching_patterns_share_the_start_variable():
     assert ids(fork[x, y, z]) == [("a", "b", "c"), ("a", "c", "b")]
 
 
-def test_disconnected_patterns_are_a_cartesian_product():
+def test_disconnected_patterns_are_a_cartesian_product() -> None:
     g = Graph()
     for n in "ab":
         g.add_node(n, "A")
@@ -54,17 +58,17 @@ def test_disconnected_patterns_are_a_cartesian_product():
     assert ids(both[x, y]) == [("a", "c"), ("b", "c")]
 
 
-def test_filters_on_label_and_conditions(social):
+def test_filters_on_label_and_conditions(social: Graph) -> None:
     User = social.label("User")
     b = User()
     query = User[{'name': 'Alice'}]['FRIENDS_WITH':](b)[b['age'] > 30, b['name']]
     assert query() == [("Carol",)]
 
 
-def test_dict_filter_values(social):
+def test_dict_filter_values(social: Graph) -> None:
     User = social.label("User")
 
-    def pick(spec):
+    def pick(spec: dict[str, object]) -> list[str]:
         u = User[spec]
         return sorted(node["name"] for (node,) in u[u])
 
@@ -77,20 +81,20 @@ def test_dict_filter_values(social):
     assert pick({'age': Pod(lambda v: v % 2 == 0, "even")}) == ["Alice", "Erin"]
 
 
-def test_opaque_pods_run_in_memory(social):
+def test_opaque_pods_run_in_memory(social: Graph) -> None:
     u = social.label("User")()
     even = Pod(lambda v: v % 2 == 0, "even")
     assert sorted(n.id for (n,) in u[u['age'] == even, u]) == ["alice", "erin"]
 
 
-def test_agex_row_condition(social):
+def test_agex_row_condition(social: Graph) -> None:
     User = social.label("User")
     a, b = User(), User()
     query = a['FRIENDS_WITH':](b)[matches(Agex(['Alice', o, _ > 30]), a['name'], b['name'], b['age']), b['name']]
     assert query() == [("Carol",)]
 
 
-def test_agex_row_condition_rejects_ellipsis_and_wrong_width(social):
+def test_agex_row_condition_rejects_ellipsis_and_wrong_width(social: Graph) -> None:
     a = social.label("User")()
     with pytest.raises(ValueError):
         matches(Agex([..., 1]), a['age'], a['name'])
@@ -101,7 +105,7 @@ def test_agex_row_condition_rejects_ellipsis_and_wrong_width(social):
 # --- unknown values -----------------------------------------------------------------------
 
 
-def test_missing_values_are_unknown_even_under_negation(social):
+def test_missing_values_are_unknown_even_under_negation(social: Graph) -> None:
     u = social.label("User")()
     older = sorted(n.id for (n,) in u[u['age'] > 30, u])
     not_older = sorted(n.id for (n,) in u[~(u['age'] > 30), u])
@@ -112,7 +116,7 @@ def test_missing_values_are_unknown_even_under_negation(social):
 
 
 @pytest.mark.parametrize("value, other", [(True, 1), (1, "1"), ("true", True)])
-def test_values_of_different_kinds_are_never_equal(value, other):
+def test_values_of_different_kinds_are_never_equal(value: object, other: object) -> None:
     g = Graph()
     g.add_node("a", properties={"x": value})
     v = NodeVar()
@@ -121,7 +125,7 @@ def test_values_of_different_kinds_are_never_equal(value, other):
     assert v[v['x'] < other, v].run(g) == []
 
 
-def test_arithmetic_and_division_by_zero():
+def test_arithmetic_and_division_by_zero() -> None:
     g = Graph()
     g.add_node("a", "N", {"p": 7, "q": 2})
     g.add_node("b", "N", {"p": 7, "q": 0})
@@ -133,7 +137,7 @@ def test_arithmetic_and_division_by_zero():
 # --- direction and edges ------------------------------------------------------------------
 
 
-def test_directions():
+def test_directions() -> None:
     N = chain(("a", "b"), ("c", "a")).label("N")
     start = N[{'name': 'a'}]
     out, into, either = N(), N(), N()
@@ -142,7 +146,7 @@ def test_directions():
     assert ids(start['R'](either)[either]) == [("b",), ("c",)]
 
 
-def test_double_colon_slice_is_the_same_as_incoming():
+def test_double_colon_slice_is_the_same_as_incoming() -> None:
     # docs/ideas.py proposes `[:'R':]` for "either direction", but Python builds the same
     # slice object as `[:'R']`, so the two cannot be told apart. Undirected is `['R']`.
     N = chain(("a", "b"), ("c", "a")).label("N")
@@ -150,14 +154,14 @@ def test_double_colon_slice_is_the_same_as_incoming():
     assert ids(N[{'name': 'a'}][:'R':](n)[n]) == [("c",)]
 
 
-def test_undirected_self_loop_matches_once():
+def test_undirected_self_loop_matches_once() -> None:
     N = chain(("a", "a")).label("N")
     x, y = N(), N()
     assert ids(x['R'](y)[x, y]) == [("a", "a")]
     assert ids(x['R'](x)[x]) == [("a",)]
 
 
-def test_parallel_edges_each_produce_a_match():
+def test_parallel_edges_each_produce_a_match() -> None:
     g = chain(("a", "b"))
     g.add_edge("a", "R", "b", {"w": 2})
     N = g.label("N")
@@ -167,21 +171,21 @@ def test_parallel_edges_each_produce_a_match():
     assert x[Rel("R", {'w': _ > 1}):](y)[y['name']]() == [("b",)]
 
 
-def test_edge_variable_can_be_selected():
+def test_edge_variable_can_be_selected() -> None:
     g = chain(("a", "b"))
     x, r = g.label("N")(), Rel("R")
     [(edge,)] = x[r:]()[r]
     assert (edge.source, edge.target, edge.type) == ("a", "b", "R")
 
 
-def test_an_edge_variable_in_an_undirected_hop():
+def test_an_edge_variable_in_an_undirected_hop() -> None:
     g = chain(("a", "b"))
     x, y, r = g.label("N")(), g.label("N")(), Rel("R")
     assert ids(x[r](y)[x, y]) == [("a", "b"), ("b", "a")]
     assert [edge.id for (edge,) in x[r](y)[r]] == ["e1", "e1"]
 
 
-def test_an_edge_variable_cannot_be_reused():
+def test_an_edge_variable_cannot_be_reused() -> None:
     x, r = Label("N")(), Rel("R")
     with pytest.raises(ValueError):
         x[r:]()[r:]()
@@ -193,14 +197,14 @@ def test_an_edge_variable_cannot_be_reused():
     lambda x, y, z, r: x[r:](y)[+y[r:](z)],
     lambda x, y, z, r: x[+x[r:](y), +x[r:](z)],
 ])
-def test_an_edge_variable_cannot_be_reused_in_another_scope(social, build):
+def test_an_edge_variable_cannot_be_reused_in_another_scope(social: Graph, build: Callable[..., Any]) -> None:
     """Which scope would bind it is unclear, so this is refused."""
     User = social.label("User")
     with pytest.raises(ValueError, match="only one hop"):
         build(User(), User(), User(), Rel("FRIENDS_WITH"))()
 
 
-def test_one_exists_condition_may_be_used_twice(social):
+def test_one_exists_condition_may_be_used_twice(social: Graph) -> None:
     User = social.label("User")
     u = User()
     has_friend = u[Rel("FRIENDS_WITH"):](User).exists()
@@ -208,7 +212,7 @@ def test_one_exists_condition_may_be_used_twice(social):
     assert query() == [("Bob",), ("Carol",), ("Erin",)]
 
 
-def test_a_list_filter_keeps_values_of_different_kinds_apart():
+def test_a_list_filter_keeps_values_of_different_kinds_apart() -> None:
     """Regression: converting the list to a set merged 1 and True."""
     g = Graph()
     g.add_node("bool", "N", {"x": True})
@@ -220,20 +224,20 @@ def test_a_list_filter_keeps_values_of_different_kinds_apart():
 # --- cycles -------------------------------------------------------------------------------
 
 
-def test_an_edge_is_not_walked_back_over():
+def test_an_edge_is_not_walked_back_over() -> None:
     N = chain(("a", "b")).label("N")
     x, y, z = N(), N(), N()
     assert x['R'](y)['R'](z)[x, z]() == []
 
 
-def test_edge_uniqueness_allows_revisiting_a_node_through_new_edges():
+def test_edge_uniqueness_allows_revisiting_a_node_through_new_edges() -> None:
     N = chain(("a", "b"), ("b", "c"), ("c", "a")).label("N")
     x, y, z, w = N(), N(), N(), N()
     path = N[{'name': 'a'}]['R':](y)['R':](z)['R':](w)
     assert ids(path[y, z, w]) == [("b", "c", "a")]
 
 
-def test_simple_paths_never_revisit_a_node():
+def test_simple_paths_never_revisit_a_node() -> None:
     N = chain(("a", "b"), ("b", "c"), ("c", "a"), ("c", "d")).label("N")
     start, y, z, w = N[{'name': 'a'}], N(), N(), N()
     path = start['R':](y)['R':](z)['R':](w)
@@ -241,7 +245,7 @@ def test_simple_paths_never_revisit_a_node():
     assert ids(path.simple()[w]) == [("d",)]
 
 
-def test_a_long_cycle_terminates():
+def test_a_long_cycle_terminates() -> None:
     ring = [(f"n{i}", f"n{(i + 1) % 50}") for i in range(50)]
     N = chain(*ring).label("N")
     pattern = N[{'name': 'n0'}]['R'](N)
@@ -254,7 +258,7 @@ def test_a_long_cycle_terminates():
 # --- DISTINCT, aggregation, ordering ------------------------------------------------------
 
 
-def test_distinct_via_underscore_and_method(social):
+def test_distinct_via_underscore_and_method(social: Graph) -> None:
     User = social.label("User")
     a, b, c = User(), User(), User()
     two_hops = User[{'name': 'Alice'}]['FRIENDS_WITH'](b)['FRIENDS_WITH'](c)
@@ -265,7 +269,7 @@ def test_distinct_via_underscore_and_method(social):
     assert len(two_hops[c(_)]()) == 4
 
 
-def test_grouping_and_aggregates(social):
+def test_grouping_and_aggregates(social: Graph) -> None:
     User = social.label("User")
     u, f = User(), User()
     rows = u['FRIENDS_WITH'](f)[
@@ -278,7 +282,7 @@ def test_grouping_and_aggregates(social):
                        'who': ['Alice', 'Bob', 'Dave', 'Erin']}
 
 
-def test_aggregates_over_nothing(social):
+def test_aggregates_over_nothing(social: Graph) -> None:
     u = social.label("User")()
     nobody = u[u['name'] == 'Nobody', {'n': count(u), 'all': count(), 'total': total(u['age']),
                                        'mean': avg(u['age']), 'low': least(u['age']), 'list': collect(u)}]
@@ -286,7 +290,7 @@ def test_aggregates_over_nothing(social):
     assert u[u['name'] == 'Nobody', {'name': u['name'], 'n': count(u)}]() == []
 
 
-def test_count_skips_nulls_and_distinct(social):
+def test_count_skips_nulls_and_distinct(social: Graph) -> None:
     u = social.label("User")()
     f = social.label("User")()
     pattern = u['FRIENDS_WITH'](f)
@@ -294,7 +298,7 @@ def test_count_skips_nulls_and_distinct(social):
         {'rows': 14, 'ages': 13, 'people': 6}]
 
 
-def test_ordering_nulls_and_slices(social):
+def test_ordering_nulls_and_slices(social: Graph) -> None:
     u = social.label("User")()
     names = lambda query: [row[0] for row in query]
     assert names(u[u['name'], +u['age']]) == ["Dave", "Bob", "Alice", "Carol", "Erin", "Frank"]
@@ -303,7 +307,7 @@ def test_ordering_nulls_and_slices(social):
     assert names(u[u['name'], +u['name']][4:]) == ["Erin", "Frank"]
 
 
-def test_results_without_selection(social):
+def test_results_without_selection(social: Graph) -> None:
     User = social.label("User")
     a, b = User(), User()
     found = a['FRIENDS_WITH':](b)[a['name'] == 'Erin']()
@@ -313,7 +317,7 @@ def test_results_without_selection(social):
 # --- exists -------------------------------------------------------------------------------
 
 
-def test_not_exists(social):
+def test_not_exists(social: Graph) -> None:
     User = social.label("User")
     u = User()
     loners = u[~u['FRIENDS_WITH':](), u['name']]
@@ -321,7 +325,7 @@ def test_not_exists(social):
     assert u[u['FRIENDS_WITH':]().exists(), count()]() == [(4,)]
 
 
-def test_exists_with_conditions_referencing_outer_variables(social):
+def test_exists_with_conditions_referencing_outer_variables(social: Graph) -> None:
     User = social.label("User")
     u, older = User(), User()
     eldest_among_friends = u[~u['FRIENDS_WITH'](older)[older['age'] > u['age']], u['age'] != None, u['name']]
@@ -338,7 +342,7 @@ def test_exists_with_conditions_referencing_outer_variables(social):
     lambda u, v: u[{'n': count(u)}, +u['age']],                     # order key outside the group
     lambda u, v: u[u['name'](_), +u['age']],                        # order key outside DISTINCT
 ])
-def test_invalid_patterns_are_rejected_before_running(social, build):
+def test_invalid_patterns_are_rejected_before_running(social: Graph, build: Callable[..., Any]) -> None:
     User = social.label("User")
     with pytest.raises(ValueError):
         build(User(), User())()
@@ -359,18 +363,18 @@ def test_invalid_patterns_are_rejected_before_running(social, build):
     lambda u: u[u['name']]['KNOWS':](),            # a hop after selecting
     lambda u: u[u['age'] == u],
 ])
-def test_misuse_fails_loudly(social, build):
+def test_misuse_fails_loudly(social: Graph, build: Callable[..., Any]) -> None:
     with pytest.raises(TypeError):
         build(social.label("User")())
 
 
-def test_a_pattern_needs_a_graph():
+def test_a_pattern_needs_a_graph() -> None:
     u = Label("User")()
     with pytest.raises(ValueError, match="no graph"):
         u[u]()
 
 
-def test_an_unbound_pattern_runs_against_any_graph(social):
+def test_an_unbound_pattern_runs_against_any_graph(social: Graph) -> None:
     u = Label("User")()
     assert u[{'n': count(u)}].run(social) == [{'n': 6}]
 
@@ -378,7 +382,8 @@ def test_an_unbound_pattern_runs_against_any_graph(social):
 # --- the matcher against a brute-force oracle ---------------------------------------------
 
 
-def brute_force(graph, hops, simple):
+def brute_force(graph: Graph, hops: list[tuple[str, str, str]],
+                simple: bool) -> tuple[list[str], list[tuple[str, ...]]]:
     """Every assignment of (edge, orientation) to hops, checked directly against the definition."""
     names = sorted({name for a, _d, b in hops for name in (a, b)})
     options = []
@@ -421,7 +426,7 @@ SHAPES = [
 
 @pytest.mark.parametrize("seed", range(8))
 @pytest.mark.parametrize("shape", SHAPES, ids=str)
-def test_matcher_agrees_with_brute_force(shape, seed):
+def test_matcher_agrees_with_brute_force(shape: list[tuple[str, str, str]], seed: int) -> None:
     rng = random.Random(seed)
     g = Graph()
     nodes = [f"n{i}" for i in range(rng.randint(1, 5))]
@@ -451,7 +456,7 @@ def test_matcher_agrees_with_brute_force(shape, seed):
         assert got == expected, (pattern, simple)
 
 
-def test_simple_applies_inside_optional_parts():
+def test_simple_applies_inside_optional_parts() -> None:
     g = Graph()
     g.add_node("a", "N")
     g.add_node("b", "N")
