@@ -111,7 +111,8 @@ class MultiDimensional:
             except Exception:
                 return None
     @staticmethod
-    def _has_key(data, key):
+    def _has_key(data: object, key: object) -> bool:
+        """Whether data is a dict with this key; False for an unhashable key."""
         try:
             return isinstance(data, dict) and key in data
         except TypeError:  # Unhashable, e.g. a path containing a list
