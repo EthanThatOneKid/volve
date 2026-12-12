@@ -9,21 +9,26 @@ the same node.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator, Mapping
 
+from .expr import Condition, Variable
 from .graph import Edge, Graph, Node
 from .pattern import Hop, NodeVar, Pattern, condition_variables, split_conditions
-from .project import project
+from .project import Row, project
+
+Element = Node | Edge | None
 
 
-class Env(dict):
+class Env(dict[Variable, Element]):
     """Variable bindings, plus the graph that exists-conditions search."""
 
-    def __init__(self, graph: Graph, bindings=()) -> None:
+    def __init__(self, graph: Graph,
+                 bindings: Mapping[Variable, Element] | Iterable[tuple[Variable, Element]] = ()) -> None:
         super().__init__(bindings)
         self.graph = graph
 
-    def bind(self, *pairs) -> Env:
+    def bind(self, *pairs: tuple[Variable, Element]) -> Env:
+        """A copy with more variables bound."""
         result = Env(self.graph, self)
         for variable, element in pairs:
             result[variable] = element
@@ -31,10 +36,12 @@ class Env(dict):
 
 
 def _candidates(graph: Graph, variable: NodeVar) -> list[Node]:
+    """The nodes a variable could bind to: those with its label, or every node."""
     return graph.nodes(None if variable._label is None else variable._label.name)
 
 
 def _fits(variable: NodeVar, node: Node, env: Env, simple: bool) -> bool:
+    """Whether variable may bind node: the label matches and, if simple, the node is unused."""
     if variable._label is not None and variable._label.name not in node.labels:
         return False
     if simple:
@@ -51,7 +58,9 @@ def _steps(env: Env, hop: Hop) -> Iterator[tuple[Edge, NodeVar, str]]:
     direction = hop.direction
     if not from_source and direction != "any":
         direction = "in" if direction == "out" else "out"
-    node_id = env[near].id
+    near_node = env[near]
+    assert near_node is not None  # match_scope never extends a scope from a null variable
+    node_id = near_node.id
     for type in hop.rel._types:
         if direction in ("out", "any"):
             for edge in env.graph.outgoing(node_id, type):
@@ -63,8 +72,14 @@ def _steps(env: Env, hop: Hop) -> Iterator[tuple[Edge, NodeVar, str]]:
                 yield edge, far, edge.source
 
 
-def match_scope(pattern: Pattern, env: Env, simple: bool, conditions: tuple | None = None) -> Iterator[Env]:
-    """Every way to extend ``env`` so that the pattern's hops and conditions hold."""
+def match_scope(pattern: Pattern, env: Env, simple: bool,
+                conditions: tuple[Condition, ...] | None = None) -> Iterator[Env]:
+    """Every way to extend ``env`` so that the pattern's hops and conditions hold.
+
+    A backtracking search: each step either follows a hop from a bound node or binds a
+    new starting node. A condition runs as soon as all of its variables are bound.
+    ``conditions`` replaces the pattern's own conditions when given.
+    """
     nodes = pattern.nodes
     if any(node in env and env[node] is None for node in nodes):
         return  # a variable left null by an optional part cannot be matched further
@@ -72,7 +87,9 @@ def match_scope(pattern: Pattern, env: Env, simple: bool, conditions: tuple | No
     pending = [(condition, condition_variables(condition, scope) & scope)
                for condition in (pattern.conditions if conditions is None else conditions)]
 
-    def search(env: Env, hops: tuple, pending: list, used: frozenset) -> Iterator[Env]:
+    def search(env: Env, hops: tuple[Hop, ...], pending: list[tuple[Condition, set[Variable]]],
+               used: frozenset[str]) -> Iterator[Env]:
+        """Extend env over the remaining hops, skipping edges already used in this scope."""
         waiting = []
         for condition, needed in pending:
             if not all(variable in env for variable in needed):
@@ -90,7 +107,7 @@ def match_scope(pattern: Pattern, env: Env, simple: bool, conditions: tuple | No
                 if edge.id in used:
                     continue
                 if far in env:
-                    if env[far].id != far_id:
+                    if getattr(env[far], "id", None) != far_id:
                         continue
                     bound = env.bind((hop.rel, edge))
                 else:
@@ -114,13 +131,14 @@ def match_scope(pattern: Pattern, env: Env, simple: bool, conditions: tuple | No
     yield from search(env, pattern.hops, pending, frozenset())
 
 
-def run(graph: Graph, pattern: Pattern) -> list:
+def run(graph: Graph, pattern: Pattern) -> list[Row]:
+    """Validate and match a pattern, run its optional parts, and project the results."""
     pattern.validate()
     # Conditions that mention an optional variable can only run after the optional parts.
     early, late = split_conditions(pattern)
     envs = list(match_scope(pattern, Env(graph), pattern.is_simple, early))
     for part in pattern.optionals:
-        extended = []
+        extended: list[Env] = []
         for env in envs:
             found = list(match_scope(part, env, pattern.is_simple or part.is_simple))
             extended.extend(found or [env.bind(*((v, None) for v in part.variables() if v not in env))])

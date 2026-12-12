@@ -1,7 +1,9 @@
 """Behaviour that mutation testing (mutmut) showed no other test pinned down."""
 
+from collections.abc import Callable
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Any
 
 import pytest
 
@@ -12,12 +14,13 @@ from volve.fire.values import arithmetic, plain
 _ = Nom()
 
 
-def names(rows):
+def names(rows: list[Any]) -> list[object]:
+    """The sorted first column of the rows."""
     return sorted(row[0] for row in rows)
 
 
 @pytest.fixture
-def people():
+def people() -> Graph:
     """Four users, Fay with no age; A -> B -> C and C -> A."""
     g = Graph()
     for key, age in [("ann", 30), ("bob", 20), ("cy", 40), ("fay", None)]:
@@ -31,7 +34,7 @@ def people():
 
 
 @pytest.mark.parametrize("bad", ["", 5])
-def test_names_must_be_non_empty_strings(bad):
+def test_names_must_be_non_empty_strings(bad: object) -> None:
     g = Graph()
     with pytest.raises(TypeError, match="a node id"):
         g.add_node(bad, "T")
@@ -46,19 +49,20 @@ def test_names_must_be_non_empty_strings(bad):
         g.add_edge("a", "R", "a", id=bad)
 
 
-def test_none_properties_are_dropped_without_dropping_the_rest():
+def test_none_properties_are_dropped_without_dropping_the_rest() -> None:
     g = Graph()
     assert dict(g.add_node("a", "T", {"x": None, "y": 1}).properties) == {"y": 1}
 
 
-def test_decimal_nan_is_refused_and_finite_decimals_are_kept():
+def test_decimal_nan_is_refused_and_finite_decimals_are_kept() -> None:
     g = Graph()
     with pytest.raises(ValueError, match="NaN"):
         g.add_node("a", "T", {"d": Decimal("NaN")})
     assert g.add_node("b", "T", {"d": Decimal("1.5")})["d"] == Decimal("1.5")
 
 
-def build(edge_props=None):
+def build(edge_props: dict[str, object] | None = None) -> Graph:
+    """Two nodes a and b with one R edge e, which has these properties."""
     g = Graph()
     g.add_node("a", "T", {"x": 1})
     g.add_node("b", "T")
@@ -66,7 +70,7 @@ def build(edge_props=None):
     return g
 
 
-def test_node_edge_and_graph_equality():
+def test_node_edge_and_graph_equality() -> None:
     one, two = build(), build()
     assert one == two and one.node("a") == two.node("a") and one.edge("e") == two.edge("e")
     assert hash(one.node("a")) == hash(two.node("a")) and hash(one.edge("e")) == hash(two.edge("e"))
@@ -87,7 +91,7 @@ def test_node_edge_and_graph_equality():
     assert one.edge("e")["w"] is None and build({"w": 1}).edge("e")["w"] == 1
 
 
-def test_generated_node_ids_skip_taken_ones():
+def test_generated_node_ids_skip_taken_ones() -> None:
     g = Graph()
     assert g.create_node("T").id == "n1"
     g.add_node("n2", "T")
@@ -97,7 +101,7 @@ def test_generated_node_ids_skip_taken_ones():
     assert h.create_node("T").id == "n2"
 
 
-def test_edges_of_an_unknown_type_is_empty():
+def test_edges_of_an_unknown_type_is_empty() -> None:
     assert build().edges("MISSING") == []
 
 
@@ -105,7 +109,8 @@ def test_edges_of_an_unknown_type_is_empty():
 
 
 @pytest.fixture
-def mixed():
+def mixed() -> Graph:
+    """Nodes with different labels, to check that hops keep labels apart."""
     g = Graph()
     g.add_node("a", "A", {"name": "a"})
     g.add_node("b", "B", {"name": "b"})
@@ -117,7 +122,7 @@ def mixed():
     return g
 
 
-def test_a_hop_target_keeps_its_label(mixed):
+def test_a_hop_target_keeps_its_label(mixed: Graph) -> None:
     A, B = mixed.label("A"), mixed.label("B")
     x = A()
     assert names(x['R':](B())[x['name']]()) == ["a"]
@@ -126,7 +131,7 @@ def test_a_hop_target_keeps_its_label(mixed):
     assert names(A['R':](y := NodeVar())[y['name']]()) == ["b", "c"]
 
 
-def test_an_incoming_hop_matched_from_its_target(mixed):
+def test_an_incoming_hop_matched_from_its_target(mixed: Graph) -> None:
     # Only one B is reached from an A, so the search starts at y and walks the hop backwards.
     A, B = mixed.label("A"), mixed.label("B")
     x, y = A(), B[{'name': 'b'}]
@@ -134,7 +139,7 @@ def test_an_incoming_hop_matched_from_its_target(mixed):
     assert names(x['R':](y)[x['name']]()) == ["a"]
 
 
-def test_exists_honours_simple(people):
+def test_exists_honours_simple(people: Graph) -> None:
     User = people.label("User")
     x, y, z = User(), User(), User()
     # x -> y -> z with z == x exists only through the cycle when nodes may repeat.
@@ -153,7 +158,7 @@ def test_exists_honours_simple(people):
     assert names(p[back.simple().exists(), p['name']]()) == []
 
 
-def test_an_exists_condition_can_use_an_outer_variable(people):
+def test_an_exists_condition_can_use_an_outer_variable(people: Graph) -> None:
     User = people.label("User")
     x, w, v = User(), User(), User()
     older = User()['R':](v)[v['age'] > w['age']].exists()
@@ -165,36 +170,36 @@ def test_an_exists_condition_can_use_an_outer_variable(people):
 # --- conditions -----------------------------------------------------------------------------
 
 
-def test_comparison_operators(people):
+def test_comparison_operators(people: Graph) -> None:
     User = people.label("User")
     x = User()
     assert names(x[x['age'] <= 30, x['name']]()) == ["ann", "bob"]
     assert names(x[x['age'] >= 30, x['name']]()) == ["ann", "cy"]
 
 
-def test_reflected_and_subtracting_arithmetic(people):
+def test_reflected_and_subtracting_arithmetic(people: Graph) -> None:
     User = people.label("User")
     x = User()
     q = x[x['name'] == 'bob', 1 + x['age'], 100 - x['age'], x['age'] - 5, 2 * x['age'], 100 / x['age']]
     assert q() == [(21, 80, 15, 40, 5.0)]
 
 
-def test_arithmetic_rejects_an_unknown_operator():
+def test_arithmetic_rejects_an_unknown_operator() -> None:
     with pytest.raises(ValueError, match="unknown operator"):
         arithmetic("%", 1, 2)
 
 
 @pytest.mark.parametrize("left, right", [(1, "a"), ("a", 1), (None, 1), (1, None)])
-def test_arithmetic_on_a_non_number_is_unknown(left, right):
+def test_arithmetic_on_a_non_number_is_unknown(left: object, right: object) -> None:
     assert arithmetic("+", left, right) is None
 
 
-def test_arithmetic_mixes_decimals_and_floats_as_floats():
+def test_arithmetic_mixes_decimals_and_floats_as_floats() -> None:
     assert arithmetic("+", Decimal("1.5"), 1.0) == 2.5 and type(arithmetic("+", 1.0, Decimal("1"))) is float
     assert arithmetic("-", 5, 3) == 2 and arithmetic("*", Decimal("2"), 3) == Decimal("6")
 
 
-def test_three_valued_and_or(people):
+def test_three_valued_and_or(people: Graph) -> None:
     User = people.label("User")
     x = User()
     # fay's age is unknown: unknown & true is unknown, so fay is not kept.
@@ -205,7 +210,7 @@ def test_three_valued_and_or(people):
     assert names(x[~((x['name'] == 'zed') | (x['age'] > 25)), x['name']]()) == ["bob"]
 
 
-def test_pods_combined_with_or_and_not(people):
+def test_pods_combined_with_or_and_not(people: Graph) -> None:
     User = people.label("User")
     x = User()
     assert names(x[x['age'] == ((_ < 25) | (_ > 35)), x['name']]()) == ["bob", "cy"]
@@ -213,14 +218,14 @@ def test_pods_combined_with_or_and_not(people):
     assert names(x[x['age'] != (_ > 25), x['name']]()) == ["bob"]
 
 
-def test_not_equal_none_means_bound(people):
+def test_not_equal_none_means_bound(people: Graph) -> None:
     User = people.label("User")
     x = User()
     assert names(x[x['age'] != None, x['name']]()) == ["ann", "bob", "cy"]  # noqa: E711
     assert names(x[x['age'] == None, x['name']]()) == ["fay"]  # noqa: E711
 
 
-def test_none_and_membership_need_a_property(people):
+def test_none_and_membership_need_a_property(people: Graph) -> None:
     User = people.label("User")
     x = User()
     with pytest.raises(TypeError, match="== / != None"):
@@ -231,7 +236,7 @@ def test_none_and_membership_need_a_property(people):
         x['age'] < {1, 2}
 
 
-def test_a_condition_joined_to_a_pattern(people):
+def test_a_condition_joined_to_a_pattern(people: Graph) -> None:
     User = people.label("User")
     x, y = User(), User()
     joined = (x['age'] > 25) & x['R':](y)
@@ -239,7 +244,7 @@ def test_a_condition_joined_to_a_pattern(people):
     assert names(joined[x['name']]()) == ["ann", "cy"]
 
 
-def test_conditions_and_expressions_have_no_truth_value(people):
+def test_conditions_and_expressions_have_no_truth_value(people: Graph) -> None:
     x = people.label("User")()
     with pytest.raises(TypeError, match="a query expression has no truth value"):
         bool(x['age'])
@@ -247,7 +252,7 @@ def test_conditions_and_expressions_have_no_truth_value(people):
         bool(x['age'] > 1)
 
 
-def test_conditions_can_be_called_and_copied(people):
+def test_conditions_can_be_called_and_copied(people: Graph) -> None:
     x = people.label("User")()
     condition = x['age'] > 25
     assert condition({x: people.node("ann")}) is True
@@ -260,14 +265,15 @@ def test_conditions_can_be_called_and_copied(people):
 # --- aggregates and ordering ----------------------------------------------------------------
 
 
-def numbers(*values):
+def numbers(*values: object) -> Label:
+    """The label of a graph with one N node per value, stored as property v."""
     g = Graph()
     for i, value in enumerate(values):
         g.add_node(f"n{i}", "N", {"v": value})
     return g.label("N")
 
 
-def test_float_totals_are_exact_and_integer_totals_stay_integers():
+def test_float_totals_are_exact_and_integer_totals_stay_integers() -> None:
     x = numbers(*[0.1] * 10)()  # plain sum() gives 0.9999999999999999
     assert x[total(x['v'])]() == [(1.0,)]
     y = numbers(1, 2, 3)()
@@ -275,7 +281,7 @@ def test_float_totals_are_exact_and_integer_totals_stay_integers():
     assert result == 6 and type(result) is int
 
 
-def test_least_and_greatest_need_values_of_one_kind():
+def test_least_and_greatest_need_values_of_one_kind() -> None:
     x = numbers(1, "a")()
     with pytest.raises(TypeError, match="greatest"):
         x[greatest(x['v'])]()
@@ -283,28 +289,28 @@ def test_least_and_greatest_need_values_of_one_kind():
         x[least(x['v'])]()
 
 
-def test_least_and_greatest_of_nodes_order_by_id(people):
+def test_least_and_greatest_of_nodes_order_by_id(people: Graph) -> None:
     User = people.label("User")
     x = User()
     [(lowest, highest)] = x[least(x), greatest(x)]()
     assert (lowest.id, highest.id) == ("ann", "fay")
 
 
-def test_aggregates_reject_non_expressions_by_name():
+def test_aggregates_reject_non_expressions_by_name() -> None:
     with pytest.raises(TypeError, match=r"^count\(\) takes"):
         count(5)
     with pytest.raises(TypeError, match=r"^total\(\) takes"):
         total(5)
 
 
-def test_an_aggregate_must_use_bound_variables(people):
+def test_an_aggregate_must_use_bound_variables(people: Graph) -> None:
     User = people.label("User")
     x, z = User(), User()
     with pytest.raises(ValueError, match="does not bind"):
         x[count(z['age'])]()
 
 
-def test_ordering_by_an_aggregate_that_is_not_selected(people):
+def test_ordering_by_an_aggregate_that_is_not_selected(people: Graph) -> None:
     User = people.label("User")
     x, y = User(), User()
     people.add_edge("ann", "R", "cy")
@@ -314,7 +320,7 @@ def test_ordering_by_an_aggregate_that_is_not_selected(people):
     assert rows == [{'name': 'bob'}, {'name': 'cy'}, {'name': 'ann'}]
 
 
-def test_ordering_by_one_of_two_similar_aggregates():
+def test_ordering_by_one_of_two_similar_aggregates() -> None:
     g = Graph()
     for key, a, b in [("p", 1, 9), ("q", 5, 1)]:
         g.add_node(key, "N", {"name": key, "a": a, "b": b})
@@ -323,13 +329,13 @@ def test_ordering_by_one_of_two_similar_aggregates():
     assert [row['name'] for row in rows] == ["p", "q"]
 
 
-def test_ordering_without_a_selection(people):
+def test_ordering_without_a_selection(people: Graph) -> None:
     User = people.label("User")
     x = User()
     assert [match[x].id for match in x[x['age'] != None, -x['age']]()] == ["cy", "ann", "bob"]  # noqa: E711
 
 
-def test_distinct_ordering_must_use_selected_expressions(people):
+def test_distinct_ordering_must_use_selected_expressions(people: Graph) -> None:
     User = people.label("User")
     x, y = User(), User()
     hop = x['R':](y)
@@ -341,13 +347,13 @@ def test_distinct_ordering_must_use_selected_expressions(people):
     assert hop[x['age'] + 1, -(x['age'] + 1)].distinct()() == [(41,), (31,), (21,)]
 
 
-def test_order_keys_unwrap_distinct(people):
+def test_order_keys_unwrap_distinct(people: Graph) -> None:
     x = people.label("User")()
     rows = x[x['age'] != None, x['age'](_), -x['age'](_)]()  # noqa: E711
     assert rows == [(40,), (30,), (20,)]
 
 
-def test_arithmetic_over_aggregates_is_refused(people):
+def test_arithmetic_over_aggregates_is_refused(people: Graph) -> None:
     x = people.label("User")()
     for build in (lambda: count(x) + 1, lambda: 1 + count(x)):
         with pytest.raises(TypeError, match="cannot be used in arithmetic"):
@@ -357,7 +363,7 @@ def test_arithmetic_over_aggregates_is_refused(people):
 # --- pattern building -----------------------------------------------------------------------
 
 
-def test_names_and_reprs():
+def test_names_and_reprs() -> None:
     User = Label("User")
     KNOWS, FRIENDS = RelType("KNOWS"), RelType("FRIENDS")
     assert repr(User("u")) == "u" and repr(User()) == "User()" and repr(NodeVar()) == "()"
@@ -373,19 +379,19 @@ def test_names_and_reprs():
 
 @pytest.mark.parametrize("make", [lambda: RelType(), lambda: RelType(""), lambda: RelType(5), lambda: RelType("A", 5),
                                   lambda: Rel(""), lambda: Rel(5)])
-def test_edge_types_must_be_non_empty_strings(make):
+def test_edge_types_must_be_non_empty_strings(make: Callable[..., Any]) -> None:
     with pytest.raises(TypeError, match="relationship type"):
         make()
 
 
-def test_label_starts_hops_from_its_own_nodes(mixed):
+def test_label_starts_hops_from_its_own_nodes(mixed: Graph) -> None:
     A, B = mixed.label("A"), mixed.label("B")
     y = NodeVar()
     assert names(A[[RelType("R")]:](y)[y['name']]()) == ["b", "c"]
     assert names(B['R':](y)[y['name']]()) == []
 
 
-def test_parallel_edge_lists_need_dicts_of_dicts(people):
+def test_parallel_edge_lists_need_dicts_of_dicts(people: Graph) -> None:
     x = people.label("User")()
     with pytest.raises(TypeError, match="projection dict"):
         x[[{'KNOWS': 5}]]
@@ -394,17 +400,17 @@ def test_parallel_edge_lists_need_dicts_of_dicts(people):
 
 
 @pytest.mark.parametrize("item", [slice("A", "B"), slice("A", None, 2)])
-def test_a_hop_slice_names_one_relationship(people, item):
+def test_a_hop_slice_names_one_relationship(people: Graph, item: object) -> None:
     with pytest.raises(TypeError, match="cannot name two relationships"):
         people.label("User")()[item]
 
 
-def test_incomplete_hop_names_the_relationship(people):
+def test_incomplete_hop_names_the_relationship(people: Graph) -> None:
     with pytest.raises(TypeError, match="the hop 'R' needs a target"):
         iter(people.label("User")()['R':])
 
 
-def test_ply_after_an_optional_stem(people):
+def test_ply_after_an_optional_stem(people: Graph) -> None:
     User = people.label("User")
     x, y, z = User(), User(), User()
     rows = x[(+x['R':]) >> y, x['name'], y['name']]()
@@ -413,20 +419,20 @@ def test_ply_after_an_optional_stem(people):
     assert sorted(rows, key=repr) == [("ann", "cy"), ("bob", "ann"), ("cy", "bob"), ("fay", None)]
 
 
-def test_an_optional_part_can_take_conditions_when_called(people):
+def test_an_optional_part_can_take_conditions_when_called(people: Graph) -> None:
     User = people.label("User")
     x, y = User(), User()
     rows = x[(+x['R':](y))(y['age'] > 25), x['name'], y['name']]()
     assert sorted(rows, key=repr) == [("ann", None), ("bob", "cy"), ("cy", "ann"), ("fay", None)]
 
 
-def test_labels_from_two_graphs_cannot_mix(people):
+def test_labels_from_two_graphs_cannot_mix(people: Graph) -> None:
     other = Graph()
     with pytest.raises(ValueError, match="different graphs"):
         people.label("User")()['R':](other.label("User")())
 
 
-def test_a_pattern_finds_its_graph_through_any_label(people):
+def test_a_pattern_finds_its_graph_through_any_label(people: Graph) -> None:
     User = people.label("User")
     y = User()
     assert names(NodeVar()['R':](y)[y['name']]()) == ["ann", "bob", "cy"]
@@ -436,7 +442,7 @@ def test_a_pattern_finds_its_graph_through_any_label(people):
 
 @pytest.mark.parametrize("finish", [lambda p, x: p[1:], lambda p, x: p[:1], lambda p, x: p[+x['age']],
                                     lambda p, x: p[x['name']]])
-def test_projected_patterns_cannot_be_joined_or_made_optional(people, finish):
+def test_projected_patterns_cannot_be_joined_or_made_optional(people: Graph, finish: Callable[..., Any]) -> None:
     User = people.label("User")
     x, y = User(), User()
     done = finish(x['R':](y), x)
@@ -446,7 +452,7 @@ def test_projected_patterns_cannot_be_joined_or_made_optional(people, finish):
         x[+done]
 
 
-def test_select_and_order_by_methods(people):
+def test_select_and_order_by_methods(people: Graph) -> None:
     User = people.label("User")
     x = User()
     query = Pattern.starting_at(x).where(x['age'] != None).select({'n': x['name']}).order_by(x['age'])  # noqa: E711
@@ -457,7 +463,7 @@ def test_select_and_order_by_methods(people):
         Pattern.starting_at(x).select(5)
 
 
-def test_slices(people):
+def test_slices(people: Graph) -> None:
     x = people.label("User")()
     p = x[+x['name'], x['name']]
     assert p[3:2]() == [] and p[1:3]() == [("bob",), ("cy",)] and p[2:]() == [("cy",), ("fay",)]
@@ -471,12 +477,12 @@ def test_slices(people):
 
 @pytest.mark.parametrize("item, message", [({}, "projection dict"), ({'a': 5}, "projection dict"),
                                            ({5: None}, "projection dict")])
-def test_bad_projections(people, item, message):
+def test_bad_projections(people: Graph, item: object, message: str) -> None:
     with pytest.raises(TypeError, match=message):
         people.label("User")()[item]
 
 
-def test_query_items_that_are_not_conditions(people):
+def test_query_items_that_are_not_conditions(people: Graph) -> None:
     User = people.label("User")
     x = User()
     hop = x['R':](User())
@@ -488,13 +494,13 @@ def test_query_items_that_are_not_conditions(people):
         hop[True]
 
 
-def test_label_equality_raises(people):
+def test_label_equality_raises(people: Graph) -> None:
     User = people.label("User")
     with pytest.raises(TypeError, match="bare label"):
         User == User()
 
 
-def test_an_edge_variable_cannot_be_shared_by_joined_patterns(people):
+def test_an_edge_variable_cannot_be_shared_by_joined_patterns(people: Graph) -> None:
     User = people.label("User")
     r = Rel("R")
     with pytest.raises(ValueError, match="only one hop"):
@@ -502,7 +508,7 @@ def test_an_edge_variable_cannot_be_shared_by_joined_patterns(people):
 
 
 @pytest.mark.parametrize("wrap", [lambda c: c, lambda c: ~c])
-def test_unbound_variables_are_found_inside_compound_conditions(people, wrap):
+def test_unbound_variables_are_found_inside_compound_conditions(people: Graph, wrap: Callable[..., Any]) -> None:
     User = people.label("User")
     x, z = User(), User()
     for condition in [(x['age'] > 1) & (z['age'] > 1), (z['age'] > 1) & (x['age'] > 1),
@@ -511,7 +517,7 @@ def test_unbound_variables_are_found_inside_compound_conditions(people, wrap):
             x[wrap(condition)]()
 
 
-def test_unbound_variables_are_found_in_optional_parts_and_exists(people):
+def test_unbound_variables_are_found_in_optional_parts_and_exists(people: Graph) -> None:
     User = people.label("User")
     x, y, z = User(), User(), User()
     with pytest.raises(ValueError, match="does not bind"):
@@ -522,14 +528,14 @@ def test_unbound_variables_are_found_in_optional_parts_and_exists(people):
         x[x['name'], z['name']]()
 
 
-def test_unbound_error_names_the_expression_and_variables(people):
+def test_unbound_error_names_the_expression_and_variables(people: Graph) -> None:
     User = people.label("User")
     x, z = User("x"), User("z")
     with pytest.raises(ValueError, match=r"z\['name'\] uses z, which"):
         x[x['name'], z['name']]()
 
 
-def test_an_exists_condition_may_use_variables_its_own_pattern_binds(people):
+def test_an_exists_condition_may_use_variables_its_own_pattern_binds(people: Graph) -> None:
     User = people.label("User")
     x = User()
     y = User()
@@ -539,7 +545,7 @@ def test_an_exists_condition_may_use_variables_its_own_pattern_binds(people):
     assert names(x[deeper.exists(), x['name']]()) == ["ann", "bob", "cy", "fay"]
 
 
-def test_edge_variables_cannot_be_reused_in_exists_under_and_or_not(people):
+def test_edge_variables_cannot_be_reused_in_exists_under_and_or_not(people: Graph) -> None:
     User = people.label("User")
     x, y = User(), User()
     r = Rel("R")
@@ -553,14 +559,14 @@ def test_edge_variables_cannot_be_reused_in_exists_under_and_or_not(people):
 
 
 class Day(date):
-    pass
+    """A date subclass."""
 
 
 class Moment(datetime):
-    pass
+    """A datetime subclass."""
 
 
-def test_date_and_datetime_subclasses_keep_their_value():
+def test_date_and_datetime_subclasses_keep_their_value() -> None:
     stored = plain(Day(2020, 1, 2))
     assert type(stored) is date and stored == date(2020, 1, 2)
     moment = plain(Moment(2020, 1, 2, 3, 4, 5, 6))
@@ -568,36 +574,38 @@ def test_date_and_datetime_subclasses_keep_their_value():
     assert plain(date(2020, 1, 2)) == date(2020, 1, 2)
 
 
-def test_pandas_timestamps_keep_their_value():
+def test_pandas_timestamps_keep_their_value() -> None:
     pandas = pytest.importorskip("pandas")
     assert plain(pandas.Timestamp("2020-01-02 03:04:05.000006")) == datetime(2020, 1, 2, 3, 4, 5, 6)
 
 
-def test_subclasses_of_int_float_and_decimal_keep_their_value():
+def test_subclasses_of_int_float_and_decimal_keep_their_value() -> None:
     class Big(int):
-        def __int__(self):
+        """An int subclass whose __int__ lies."""
+        def __int__(self) -> int:
             return 0
 
     class Real(float):
-        pass
+        """A float subclass."""
 
     class Exact(Decimal):
-        pass
+        """A Decimal subclass."""
 
     assert plain(Big(7)) == 7 and type(plain(Big(7))) is int
     assert plain(Real(1.5)) == 1.5 and type(plain(Real(1.5))) is float
     assert plain(Exact("2.5")) == Decimal("2.5") and type(plain(Exact("2.5"))) is Decimal
 
 
-def test_objects_with_a_dtype_are_only_unwrapped_when_they_come_from_numpy():
+def test_objects_with_a_dtype_are_only_unwrapped_when_they_come_from_numpy() -> None:
     class Fake:
+        """Has a dtype like a NumPy scalar, but is not one."""
         dtype = type("D", (), {"kind": "i", "itemsize": 8})()
 
     fake = Fake()
     assert plain(fake) is fake
 
 
-def test_collected_lists_are_distinct_by_their_items_and_order_by_them():
+def test_collected_lists_are_distinct_by_their_items_and_order_by_them() -> None:
     from volve.fire import collect
     g = Graph()
     for key, group, value in [("a", "g1", 1), ("b", "g1", 2), ("c", "g2", 1), ("d", "g2", 3), ("e", "g3", 1),
@@ -610,7 +618,7 @@ def test_collected_lists_are_distinct_by_their_items_and_order_by_them():
     assert sorted(rows, key=repr) == [{'g': 'g1', 'vs': [1, 2]}, {'g': 'g2', 'vs': [1, 3]}, {'g': 'g3', 'vs': [1, 2]}]
 
 
-def test_nulls_sort_last_ascending_and_first_descending(people):
+def test_nulls_sort_last_ascending_and_first_descending(people: Graph) -> None:
     x = people.label("User")()
     assert [n for (n,) in x[x['name'], +x['age']]()] == ["bob", "ann", "cy", "fay"]
     assert [n for (n,) in x[x['name'], -x['age']]()] == ["fay", "cy", "ann", "bob"]
@@ -619,7 +627,7 @@ def test_nulls_sort_last_ascending_and_first_descending(people):
 # --- second mutmut pass ---------------------------------------------------------------------
 
 
-def test_matches_iterate_and_print_their_bindings(people):
+def test_matches_iterate_and_print_their_bindings(people: Graph) -> None:
     User = people.label("User")
     x, y = User("x"), User("y")
     [match] = x['R':](y)[x['name'] == 'ann']()
@@ -630,12 +638,12 @@ def test_matches_iterate_and_print_their_bindings(people):
     assert repr(lonely) == "Match(x: 'fay', y: None, Rel('R'): None)"
 
 
-def test_totals_mixing_decimals_and_floats():
+def test_totals_mixing_decimals_and_floats() -> None:
     x = numbers(Decimal("1.5"), 0.5)()
     assert x[total(x['v'])]() == [(2.0,)]
 
 
-def test_ordering_by_an_optional_node_puts_missing_ones_last(people):
+def test_ordering_by_an_optional_node_puts_missing_ones_last(people: Graph) -> None:
     User = people.label("User")
     x, y = User(), User()
     query = Pattern.starting_at(x).optional(x['R':](y)).select({'x': x['name']})
@@ -643,7 +651,7 @@ def test_ordering_by_an_optional_node_puts_missing_ones_last(people):
     assert [row['x'] for row in query.order_by(-y)()] == ["fay", "bob", "ann", "cy"]
 
 
-def test_joining_keeps_both_sides(people):
+def test_joining_keeps_both_sides(people: Graph) -> None:
     User = people.label("User")
     x, y, z, w = User(), User(), User(), User()
     left, right = x['R':](y), y['R':](z)[z['age'] > 25]
@@ -659,7 +667,7 @@ def test_joining_keeps_both_sides(people):
     assert names((x['R':](y) & Pattern.starting_at(unbound))[y['name']]()) == sorted(names(x['R':](y)[y['name']]()) * 4)
 
 
-def test_an_optional_part_without_a_graph(people):
+def test_an_optional_part_without_a_graph(people: Graph) -> None:
     User = people.label("User")
     x = User()
     z, w = NodeVar(), NodeVar()
@@ -667,13 +675,13 @@ def test_an_optional_part_without_a_graph(people):
     assert sorted(rows, key=repr) == [("ann",), ("bob",), ("cy",)]
 
 
-def test_a_label_takes_a_parallel_edge_list(mixed):
+def test_a_label_takes_a_parallel_edge_list(mixed: Graph) -> None:
     A = mixed.label("A")
     y = NodeVar()
     assert names(A[[RelType("R")]](y)[y['name']]()) == ["b", "c"]
 
 
-def test_a_compound_condition_waits_for_the_variables_on_both_sides(people):
+def test_a_compound_condition_waits_for_the_variables_on_both_sides(people: Graph) -> None:
     User = people.label("User")
     x, y = User(), User()
     rows = x['R':](y)[(y['age'] > 25) & (x['age'] > 0), x['name']]()
@@ -682,7 +690,7 @@ def test_a_compound_condition_waits_for_the_variables_on_both_sides(people):
     assert names(rows) == ["bob", "cy"]
 
 
-def test_a_nested_exists_keeps_track_of_an_outer_variable(people):
+def test_a_nested_exists_keeps_track_of_an_outer_variable(people: Graph) -> None:
     User = people.label("User")
     x, w = User(), User()
     reaches_w_from_ann = User[{'name': 'ann'}]['R':](w).exists()

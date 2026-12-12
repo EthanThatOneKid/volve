@@ -12,13 +12,21 @@ from __future__ import annotations
 
 import copy
 import operator
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any, NoReturn, TypeAlias, cast
 
 from ..air.agex import Agex
 from ..air.logex import And, Logex, Not, Or
 from ..air.nom import Nom, NomPod
 from ..air.oh import Oh
 from . import values
-from .graph import SCALAR_TYPES
+from .graph import SCALAR_TYPES, Edge, Node
+
+if TYPE_CHECKING:
+    from .pattern import Pattern
+
+Bindings: TypeAlias = Mapping["Variable", Node | Edge | None]
+"""What a variable is bound to: a node, an edge, or None when an optional part found nothing."""
 
 ALIAS_HINT = (
     "a bare label is not a variable. `(a:=User)` and `(b:=User)` bind the same object to both "
@@ -33,71 +41,74 @@ class Expr:
 
     __hash__ = object.__hash__
 
-    def evaluate(self, env):
+    def evaluate(self, env: Bindings) -> object:
+        """The value under these bindings; None when it is unknown."""
         raise NotImplementedError
 
-    def key(self) -> tuple:
+    def key(self) -> tuple[object, ...]:
         """Structural identity: two references to the same property have the same key."""
         raise NotImplementedError
 
-    def variables(self) -> set:
+    def variables(self) -> set[Variable]:
+        """The variables this expression reads."""
         raise NotImplementedError
 
-    def __eq__(self, other):
+    # Comparisons build conditions instead of returning bool, hence the ignores.
+    def __eq__(self, other: object) -> Condition:  # type: ignore[override]
         return compare(self, "==", other)
 
-    def __ne__(self, other):
+    def __ne__(self, other: object) -> Condition:  # type: ignore[override]
         return compare(self, "!=", other)
 
-    def __lt__(self, other):
+    def __lt__(self, other: object) -> Condition:
         return compare(self, "<", other)
 
-    def __le__(self, other):
+    def __le__(self, other: object) -> Condition:
         return compare(self, "<=", other)
 
-    def __gt__(self, other):
+    def __gt__(self, other: object) -> Condition:
         return compare(self, ">", other)
 
-    def __ge__(self, other):
+    def __ge__(self, other: object) -> Condition:
         return compare(self, ">=", other)
 
-    def __add__(self, other):
+    def __add__(self, other: object) -> Arithmetic:
         return Arithmetic("+", self, other)
 
-    def __radd__(self, other):
+    def __radd__(self, other: object) -> Arithmetic:
         return Arithmetic("+", other, self)
 
-    def __sub__(self, other):
+    def __sub__(self, other: object) -> Arithmetic:
         return Arithmetic("-", self, other)
 
-    def __rsub__(self, other):
+    def __rsub__(self, other: object) -> Arithmetic:
         return Arithmetic("-", other, self)
 
-    def __mul__(self, other):
+    def __mul__(self, other: object) -> Arithmetic:
         return Arithmetic("*", self, other)
 
-    def __rmul__(self, other):
+    def __rmul__(self, other: object) -> Arithmetic:
         return Arithmetic("*", other, self)
 
-    def __truediv__(self, other):
+    def __truediv__(self, other: object) -> Arithmetic:
         return Arithmetic("/", self, other)
 
-    def __rtruediv__(self, other):
+    def __rtruediv__(self, other: object) -> Arithmetic:
         return Arithmetic("/", other, self)
 
     # In selection position a sign means sort order, as in docs/ideas.py.
-    def __neg__(self):
+    def __neg__(self) -> OrderKey:
         return OrderKey(self, descending=True)
 
-    def __pos__(self):
+    def __pos__(self) -> OrderKey:
         return OrderKey(self, descending=False)
 
-    def __bool__(self):
+    def __bool__(self) -> NoReturn:
         raise TypeError(
             "a query expression has no truth value yet. Use & | ~ instead of and/or/not, "
             "and write `(x >= 1) & (x < 5)` instead of `1 <= x < 5`.")
 
-    def __iter__(self):
+    def __iter__(self) -> NoReturn:
         raise TypeError(
             "a query expression cannot be unpacked or iterated: that would happen before the "
             "query runs. Use collect(x) instead of {*x}.")
@@ -106,13 +117,13 @@ class Expr:
 class Variable(Expr):
     """A pattern variable, bound to a node or an edge. Identity is the Python object."""
 
-    def evaluate(self, env):
+    def evaluate(self, env: Bindings) -> object:
         return env.get(self)
 
-    def key(self) -> tuple:
+    def key(self) -> tuple[object, ...]:
         return ("variable", id(self))
 
-    def variables(self) -> set:
+    def variables(self) -> set[Variable]:
         return {self}
 
 
@@ -122,30 +133,31 @@ class PropertyRef(Expr):
     def __init__(self, variable: Variable, name: str) -> None:
         self.variable, self.name = variable, name
 
-    def evaluate(self, env):
+    def evaluate(self, env: Bindings) -> object:
         element = env.get(self.variable)
         return None if element is None else element.properties.get(self.name)
 
-    def key(self) -> tuple:
+    def key(self) -> tuple[object, ...]:
         return ("property", id(self.variable), self.name)
 
-    def variables(self) -> set:
+    def variables(self) -> set[Variable]:
         return {self.variable}
 
-    def __call__(self, target=None):
+    def __call__(self, target: object = None) -> Distinct | Pattern:
         if isinstance(target, Nom):
             return Distinct(self)
         from .pattern import hop_from
         return hop_from(self.variable, self.name, "any", target)
 
-    def __getitem__(self, item):
+    def __getitem__(self, item: object) -> NoReturn:
         raise TypeError("nested properties are not supported; to follow a relationship, call it: x['R'](y)")
 
     def __repr__(self) -> str:
         return f"{self.variable!r}[{self.name!r}]"
 
 
-def _operand(value):
+def _operand(value: object) -> object:
+    """Check one side of an arithmetic expression: a property, arithmetic, or a scalar."""
     value = values.plain(value)
     if isinstance(value, Expr):
         if isinstance(value, (Aggregate, Distinct, Variable)):
@@ -156,27 +168,29 @@ def _operand(value):
     raise TypeError(f"unsupported operand: {value!r}")
 
 
-def value_of(operand, env):
+def value_of(operand: object, env: Bindings) -> object:
+    """Evaluate an operand, which is an expression or a constant."""
     return operand.evaluate(env) if isinstance(operand, Expr) else operand
 
 
-def key_of(operand) -> tuple:
+def key_of(operand: object) -> tuple[object, ...]:
+    """Structural identity of an operand, which is an expression or a constant."""
     return operand.key() if isinstance(operand, Expr) else ("constant", values.distinct_key(operand))
 
 
 class Arithmetic(Expr):
     """Binary arithmetic on properties and constants."""
 
-    def __init__(self, op: str, left, right) -> None:
+    def __init__(self, op: str, left: object, right: object) -> None:
         self.op, self.left, self.right = op, _operand(left), _operand(right)
 
-    def evaluate(self, env):
+    def evaluate(self, env: Bindings) -> object:
         return values.arithmetic(self.op, value_of(self.left, env), value_of(self.right, env))
 
-    def key(self) -> tuple:
+    def key(self) -> tuple[object, ...]:
         return ("arithmetic", self.op, key_of(self.left), key_of(self.right))
 
-    def variables(self) -> set:
+    def variables(self) -> set[Variable]:
         return {v for side in (self.left, self.right) if isinstance(side, Expr) for v in side.variables()}
 
     def __repr__(self) -> str:
@@ -189,13 +203,13 @@ class Distinct(Expr):
     def __init__(self, inner: Expr) -> None:
         self.inner = inner
 
-    def evaluate(self, env):
+    def evaluate(self, env: Bindings) -> object:
         return self.inner.evaluate(env)
 
-    def key(self) -> tuple:
+    def key(self) -> tuple[object, ...]:
         return self.inner.key()
 
-    def variables(self) -> set:
+    def variables(self) -> set[Variable]:
         return self.inner.variables()
 
     def __repr__(self) -> str:
@@ -220,14 +234,14 @@ class Aggregate(Expr):
             raise TypeError(f"{name}() takes a variable, property or arithmetic expression, got {argument!r}")
         self.function, self.argument, self.distinct = function, argument, distinct
 
-    def evaluate(self, env):
+    def evaluate(self, env: Bindings) -> NoReturn:
         raise TypeError(f"{self.spelling}() can only be selected or ordered by, not evaluated per match")
 
-    def key(self) -> tuple:
+    def key(self) -> tuple[object, ...]:
         argument = None if self.argument is None else self.argument.key()
         return ("aggregate", self.function, argument, self.distinct)
 
-    def variables(self) -> set:
+    def variables(self) -> set[Variable]:
         return set() if self.argument is None else self.argument.variables()
 
     def __repr__(self) -> str:
@@ -240,22 +254,27 @@ def count(argument: Expr | None = None) -> Aggregate:
 
 
 def collect(argument: Expr) -> Aggregate:
+    """The non-null values as a list."""
     return Aggregate("collect", argument)
 
 
 def total(argument: Expr) -> Aggregate:
+    """Sum of the non-null values (Cypher's sum); 0 when there are none."""
     return Aggregate("sum", argument)
 
 
 def least(argument: Expr) -> Aggregate:
+    """Smallest non-null value (Cypher's min)."""
     return Aggregate("min", argument)
 
 
 def greatest(argument: Expr) -> Aggregate:
+    """Largest non-null value (Cypher's max)."""
     return Aggregate("max", argument)
 
 
 def avg(argument: Expr) -> Aggregate:
+    """Mean of the non-null values, as a float; None when there are none."""
     return Aggregate("avg", argument)
 
 
@@ -270,14 +289,14 @@ class OrderKey:
         self.expr = expr
         self.descending = descending
 
-    def _signed(self, value):
+    def _signed(self, value: Any) -> Any:
         return -value if self.descending else +value
 
-    def __getitem__(self, item):
-        return self._signed(self.expr[item])
+    def __getitem__(self, item: object) -> Any:
+        return self._signed(self.expr[item])  # type: ignore[index]
 
-    def __call__(self, *items):
-        return self._signed(self.expr(*items))
+    def __call__(self, *items: object) -> Any:
+        return self._signed(self.expr(*items))  # type: ignore[operator]
 
     __iter__ = None  # Otherwise __getitem__ would make it iterable.
 
@@ -289,11 +308,13 @@ class OrderKey:
 
 
 def _is_pattern(value: object) -> bool:
+    """Whether value is a Pattern, without importing pattern.py at module level."""
     from .pattern import Pattern
     return isinstance(value, Pattern)
 
 
 def require_condition(value: object) -> Condition:
+    """Return value if it is a condition, or raise a TypeError that says how to write one."""
     if isinstance(value, Condition):
         return value
     raise TypeError(
@@ -303,24 +324,25 @@ def require_condition(value: object) -> Condition:
 class Condition(Logex):
     """A Logex over variable bindings, with three-valued truth."""
 
-    def truth(self, env) -> bool | None:
+    def truth(self, env: Bindings) -> bool | None:
+        """True, False, or None when unknown."""
         raise NotImplementedError
 
-    def __call__(self, env) -> bool:
-        return self.truth(env) is True
+    def __call__(self, env: object) -> bool:
+        return self.truth(cast(Bindings, env)) is True
 
-    def __and__(self, other):
+    def __and__(self, other: object) -> AllOf:
         if _is_pattern(other):
             return NotImplemented
         return AllOf(self, require_condition(other))
 
-    def __or__(self, other):
+    def __or__(self, other: object) -> AnyOf:
         return AnyOf(self, require_condition(other))
 
-    def __invert__(self):
+    def __invert__(self) -> Negation:
         return Negation(self)
 
-    def __bool__(self):
+    def __bool__(self) -> NoReturn:
         raise TypeError(
             "a condition has no truth value yet. Use & | ~ instead of and/or/not, "
             "and do not chain comparisons.")
@@ -332,7 +354,10 @@ class Condition(Logex):
 class AllOf(Condition, And):
     """Three-valued AND of two conditions."""
 
-    def truth(self, env):
+    _left: Condition
+    _right: Condition
+
+    def truth(self, env: Bindings) -> bool | None:
         left = self._left.truth(env)
         if left is False:
             return False
@@ -345,7 +370,10 @@ class AllOf(Condition, And):
 class AnyOf(Condition, Or):
     """Three-valued OR of two conditions."""
 
-    def truth(self, env):
+    _left: Condition
+    _right: Condition
+
+    def truth(self, env: Bindings) -> bool | None:
         left = self._left.truth(env)
         if left is True:
             return True
@@ -358,7 +386,9 @@ class AnyOf(Condition, Or):
 class Negation(Condition, Not):
     """Three-valued NOT of a condition."""
 
-    def truth(self, env):
+    _inner: Condition
+
+    def truth(self, env: Bindings) -> bool | None:
         inner = self._inner.truth(env)
         return None if inner is None else not inner
 
@@ -366,10 +396,10 @@ class Negation(Condition, Not):
 class Comparison(Condition):
     """Atomic comparison between an expression and a value or expression."""
 
-    def __init__(self, left: Expr, op: str, right) -> None:
+    def __init__(self, left: Expr, op: str, right: object) -> None:
         self.left, self.op, self.right = left, op, right
 
-    def truth(self, env):
+    def truth(self, env: Bindings) -> bool | None:
         left, right = value_of(self.left, env), value_of(self.right, env)
         if self.op in _ORDERINGS:
             return values.ordered(_ORDERINGS[self.op], left, right)
@@ -388,7 +418,7 @@ class IsBound(Condition):
     def __init__(self, expr: Expr, negated: bool) -> None:
         self.expr, self.negated = expr, negated
 
-    def truth(self, env):
+    def truth(self, env: Bindings) -> bool:
         return (self.expr.evaluate(env) is not None) != self.negated
 
     def __repr__(self) -> str:
@@ -398,14 +428,14 @@ class IsBound(Condition):
 class Membership(Condition):
     """``x == {a, b}``: x is one of the values."""
 
-    def __init__(self, expr: Expr, options: tuple, negated: bool) -> None:
+    def __init__(self, expr: Expr, options: tuple[object, ...], negated: bool) -> None:
         options = tuple(values.plain(option) for option in options)
         for option in options:
             if not isinstance(option, SCALAR_TYPES):
                 raise TypeError(f"membership options must be scalar values, got {option!r}")
         self.expr, self.options, self.negated = expr, options, negated
 
-    def truth(self, env):
+    def truth(self, env: Bindings) -> bool | None:
         value = self.expr.evaluate(env)
         if value is None:
             return None
@@ -421,7 +451,7 @@ class Opaque(Condition):
     def __init__(self, predicate: Logex, expr: Expr) -> None:
         self.predicate, self.expr = predicate, expr
 
-    def truth(self, env):
+    def truth(self, env: Bindings) -> bool | None:
         value = self.expr.evaluate(env)
         return None if value is None else bool(self.predicate(value))
 
@@ -432,20 +462,26 @@ class Opaque(Condition):
 class Exists(Condition):
     """True when the sub-pattern has at least one match given the outer bindings."""
 
-    def __init__(self, pattern) -> None:
+    def __init__(self, pattern: Pattern) -> None:
         pattern.require_plain("used as a condition")
         self.pattern = pattern
 
-    def truth(self, env):
-        from .match import match_scope
-        return next(match_scope(self.pattern, env, self.pattern.is_simple), None) is not None
+    def truth(self, env: Bindings) -> bool:
+        from .match import Env, match_scope
+        # Conditions only run inside the matcher, which always passes an Env.
+        scope = cast(Env, env)
+        return next(match_scope(self.pattern, scope, self.pattern.is_simple), None) is not None
 
     def __repr__(self) -> str:
         return f"exists({self.pattern!r})"
 
 
-def compare(left: Expr, op: str, right) -> Condition:
-    """Lower a Python comparison on an expression into a condition."""
+def compare(left: Expr, op: str, right: object) -> Condition:
+    """Lower a Python comparison on an expression into a condition.
+
+    Each kind of right side (None or o, a Pod, a set, a variable, a value) becomes its own
+    condition class; anything ambiguous raises a TypeError that says what to write instead.
+    """
     from .pattern import Label
 
     right = values.plain(right)
@@ -507,8 +543,9 @@ def matches(pattern: Agex, *expressions: Expr) -> Condition:
         raise ValueError("`...` is not supported here: a row of expressions has a fixed width")
     if len(items) != len(expressions) or not items:
         raise ValueError(f"the Agex has {len(items)} positions but {len(expressions)} expressions were given")
-    result = None
+    result: Condition | None = None
     for item, expr in zip(items, expressions):
         condition = compare(expr, "==", item)
         result = condition if result is None else AllOf(result, condition)
+    assert result is not None  # items is not empty
     return result
