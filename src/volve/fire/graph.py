@@ -8,13 +8,18 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 from types import MappingProxyType
+from typing import TYPE_CHECKING
 
 from .values import distinct_key, plain
+
+if TYPE_CHECKING:
+    from .pattern import Label
 
 SCALAR_TYPES = (bool, int, float, Decimal, str, date, datetime)
 
 
 def _check_name(kind: str, name: object) -> str:
+    """Return name if it is a non-empty string; kind names it in the error."""
     if not isinstance(name, str) or not name:
         raise TypeError(f"{kind} must be a non-empty string, got {name!r}")
     return name
@@ -41,7 +46,8 @@ def freeze_properties(properties: Mapping[str, object] | None) -> Mapping[str, o
     return MappingProxyType(result)
 
 
-def _property_keys(properties: Mapping[str, object]) -> dict:
+def _property_keys(properties: Mapping[str, object]) -> dict[str, tuple[object, ...]]:
+    """Properties keyed for comparison, so that True, 1 and "1" never compare equal."""
     # Typed keys, so that True, 1 and "1" never compare equal.
     return {key: distinct_key(value) for key, value in properties.items()}
 
@@ -57,6 +63,7 @@ class Node:
         return self.properties.get(key)
 
     def __eq__(self, other: object) -> bool:
+        """Same id, labels and properties."""
         if not isinstance(other, Node):
             return NotImplemented
         return (self.id, self.labels) == (other.id, other.labels) and (
@@ -106,6 +113,7 @@ class Graph:
 
     def add_node(self, id: str, labels: str | Iterable[str] = (),
                  properties: Mapping[str, object] | None = None) -> Node:
+        """Add a node and index it under each label. The id must be new."""
         _check_name("a node id", id)
         if id in self._nodes:
             raise ValueError(f"node {id!r} already exists")
@@ -119,6 +127,7 @@ class Graph:
 
     def add_edge(self, source: str | Node, type: str, target: str | Node,
                  properties: Mapping[str, object] | None = None, *, id: str | None = None) -> Edge:
+        """Add an edge between two existing nodes. Without an id it gets the next free ``e1``, ``e2``, ..."""
         source_id = source.id if isinstance(source, Node) else source
         target_id = target.id if isinstance(target, Node) else target
         for end in (source_id, target_id):
@@ -160,7 +169,7 @@ class Graph:
     def incoming(self, node_id: str, type: str) -> list[Edge]:
         return [self._edges[i] for i in self._in.get((node_id, type), ())]
 
-    def label(self, name: str):
+    def label(self, name: str) -> Label:
         """A label bound to this graph, so that patterns built from it can run themselves."""
         from .pattern import Label
         return Label(name, self)
@@ -170,7 +179,7 @@ class Graph:
             return NotImplemented
         return self._nodes == other._nodes and self._edges == other._edges
 
-    __hash__ = None
+    __hash__ = None  # type: ignore[assignment]
 
     def __repr__(self) -> str:
         return f"Graph({len(self._nodes)} nodes, {len(self._edges)} edges)"

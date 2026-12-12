@@ -6,12 +6,12 @@ tested in test_fire_syntax_questions.py.
 """
 
 from volve import Nom
-from volve.fire import Graph, Rel, collect, count, total
+from volve.fire import Graph, Pattern, Rel, collect, count, total
 
 _ = Nom()
 
 
-def test_friends_of_friends_excluding_immediate_friends(social):
+def test_friends_of_friends_excluding_immediate_friends(social: Graph) -> None:
     """The Cypher's *comment* asks to exclude immediate friends (line 4931); its WHERE does not.
 
     The WHERE clause only excludes the friend on the current path (see
@@ -27,7 +27,7 @@ def test_friends_of_friends_excluding_immediate_friends(social):
     assert query() == [("Dave",), ("Erin",)]
 
 
-def test_three_hops(social):
+def test_three_hops(social: Graph) -> None:
     User = social.label("User")
     me, a, b, c = User[{'name': 'Alice'}], User(), User(), User()
     query = me['FRIENDS_WITH'](a)['FRIENDS_WITH'](b)['FRIENDS_WITH'](c)
@@ -36,7 +36,7 @@ def test_three_hops(social):
         ("Bob",), ("Carol",), ("Dave",), ("Erin",), ("Frank",)]
 
 
-def test_match_where_select_runs_as_written(social):
+def test_match_where_select_runs_as_written(social: Graph) -> None:
     """Lines 4938-4945: ``match[where][*select]`` is valid once ``select`` holds columns."""
     User = social.label("User")
     user = User[{'name': 'Alice'}]
@@ -48,7 +48,7 @@ def test_match_where_select_runs_as_written(social):
     assert match[where][*select]() == [{'User': 'Alice', 'Friends': ['Bob', 'Carol']}]
 
 
-def test_optional_match_counting_friends(social):
+def test_optional_match_counting_friends(social: Graph) -> None:
     """Lines 4895-4924 and 5050-5064::
 
         OPTIONAL MATCH (user:User)-[:FRIENDS_WITH]-(friend:User)
@@ -74,7 +74,7 @@ def test_optional_match_counting_friends(social):
     assert query() == [{'user': social.node("gina"), 'number_of_friends': 0}]
 
 
-def test_chocolade_buyers(shop):
+def test_chocolade_buyers(shop: Graph) -> None:
     """Lines 5079-5093::
 
         MATCH (p:Product {productName:'Chocolade'})<-[:ORDERS]-(:Order)<-[:PURCHASED]-(c:Customer)
@@ -86,12 +86,13 @@ def test_chocolade_buyers(shop):
     """
     Product, Order, Customer = (shop.label(name) for name in ("Product", "Order", "Customer"))
 
-    query = (Product[{'productName': 'Chocolade'}])[:'ORDERS'](Order)[:'PURCHASED'](c := Customer())[c['companyName'](_)]
+    chocolade = Product[{'productName': 'Chocolade'}]
+    query = chocolade[:'ORDERS'](Order)[:'PURCHASED'](c := Customer())[c['companyName'](_)]
 
     assert sorted(query()) == [("Alfreds Futterkiste",), ("Drachenblut Delikatessen",)]
 
 
-def totals_query(shop, companies):
+def totals_query(shop: Graph, companies: str | list[str]) -> Pattern:
     """Lines 5131-5146::
 
         MATCH (c:Customer {companyName:'Drachenblut Delikatessen'})
@@ -121,19 +122,19 @@ def totals_query(shop, companies):
     ]
 
 
-def test_northwind_totals_per_product(shop):
+def test_northwind_totals_per_product(shop: Graph) -> None:
     assert totals_query(shop, 'Drachenblut Delikatessen')() == [
         {'company': 'Drachenblut Delikatessen', 'productName': 'Chai', 'totalPrice': 36},
         {'company': 'Drachenblut Delikatessen', 'productName': 'Chocolade', 'totalPrice': 180},
     ]
 
 
-def test_northwind_totals_keep_a_customer_without_orders(shop):
+def test_northwind_totals_keep_a_customer_without_orders(shop: Graph) -> None:
     assert totals_query(shop, 'Nothing Bought Ltd')() == [
         {'company': 'Nothing Bought Ltd', 'productName': None, 'totalPrice': 0}]
 
 
-def test_northwind_scales_to_several_companies(shop):
+def test_northwind_scales_to_several_companies(shop: Graph) -> None:
     """Line 5143: a list in a filter means "one of"."""
     rows = totals_query(shop, ['Alfreds Futterkiste', 'Nothing Bought Ltd'])()
     assert [(r['company'], r['productName'], r['totalPrice']) for r in rows] == [
@@ -143,7 +144,7 @@ def test_northwind_scales_to_several_companies(shop):
     ]
 
 
-def test_co_actors_of_both(movies):
+def test_co_actors_of_both(movies: Graph) -> None:
     """Lines 4808-4817::
 
         MATCH (:Person {name: 'Keanu Reeves'})-[:ACTED_IN]->(:Movie)<-[:ACTED_IN]-(coActor:Person),
@@ -168,7 +169,7 @@ def test_co_actors_of_both(movies):
     assert match({'coActor': coActor['name'](_)})() == [{'coActor': 'Hugo Weaving'}]
 
 
-def test_co_co_actor_recommendations(movies):
+def test_co_co_actor_recommendations(movies: Graph) -> None:
     """Lines 4733-4781::
 
         MATCH (keanu:Person {name:'Keanu Reeves'})-[:ACTED_IN]->(m:Movie)<-[:ACTED_IN]-(coActors:Person),
@@ -196,7 +197,7 @@ def test_co_co_actor_recommendations(movies):
                        {'recommended': 'Natalie Portman', 'strength': 1}]
 
 
-def test_name_and_born(movies):
+def test_name_and_born(movies: Graph) -> None:
     """Lines 4714-4721: ``Person[{...}]`` filters; calling the result projects."""
     Person = movies.label("Person")
     keanu = Person[{'name': 'Keanu Reeves'}]
@@ -204,7 +205,7 @@ def test_name_and_born(movies):
     assert keanu({'name': keanu['name'], 'born': keanu['born']})() == [{'name': 'Keanu Reeves', 'born': None}]
 
 
-def test_born_filter_order_limit():
+def test_born_filter_order_limit() -> None:
     """Lines 5044-5046::
 
         MATCH (p:Person) WHERE p.born < 1990 RETURN p.name, p.born ORDER BY p.born DESC LIMIT 5

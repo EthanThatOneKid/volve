@@ -5,8 +5,10 @@ equal and cannot be ordered, so ``True``, ``1`` and ``"1"`` stay distinct even t
 Python would treat the first two as equal.
 """
 
+from collections.abc import Callable
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Any
 
 _KIND_ORDER = ("boolean", "number", "string", "date", "datetime", "node", "edge", "list")
 
@@ -20,7 +22,8 @@ def plain(value: object) -> object:
     """
     dtype = getattr(value, "dtype", None)
     if type(value).__module__ == "numpy" and dtype is not None and dtype.kind in "biuf" and dtype.itemsize <= 8:
-        value = value.item()  # without importing NumPy, which the core does not need
+        # Without importing NumPy, which the core does not need.
+        value = value.item()  # type: ignore[attr-defined]
     if isinstance(value, datetime):
         if value != value:  # pandas NaT, which claims to be a datetime
             raise ValueError("NaT (a missing time) is not a value; use None")
@@ -44,11 +47,12 @@ def plain(value: object) -> object:
         if isinstance(value, base):
             if type(value) is base:
                 return value
-            return int.__int__(value) if base is int else base(value)
+            return int.__int__(value) if base is int else base(value)  # type: ignore[arg-type]
     return value
 
 
 def kind(value: object) -> str:
+    """The kind of a value: boolean, number, string, date, datetime, list, node or edge."""
     # bool before int, and datetime before date: each is a subclass of the other.
     if isinstance(value, bool):
         return "boolean"
@@ -76,10 +80,11 @@ def equals(left: object, right: object) -> bool | None:
         return None
     if kind(left) != kind(right):
         return False
-    return left == right
+    return bool(left == right)
 
 
-def ordered(compare, left: object, right: object) -> bool | None:
+def ordered(compare: Callable[[Any, Any], bool], left: object, right: object) -> bool | None:
+    """Apply an ordering such as ``<``; unknown for nulls, mixed kinds, nodes, edges and lists."""
     if left is None or right is None:
         return None
     if kind(left) != kind(right) or kind(left) in ("node", "edge", "list"):
@@ -87,7 +92,7 @@ def ordered(compare, left: object, right: object) -> bool | None:
     return compare(left, right)
 
 
-def arithmetic(op: str, left: object, right: object):
+def arithmetic(op: str, left: Any, right: Any) -> object:
     """``+ - * /`` on numbers. Anything else, including division by zero, is unknown."""
     if left is None or right is None or kind(left) != "number" or kind(right) != "number":
         return None
@@ -103,25 +108,25 @@ def arithmetic(op: str, left: object, right: object):
     return left * right
 
 
-def distinct_key(value: object) -> tuple:
+def distinct_key(value: object) -> tuple[object, ...]:
     """A hashable identity for DISTINCT, grouping and equality of properties."""
     if value is None:
         return ("null",)
     name = kind(value)
     if name in ("node", "edge"):
-        return (name, value.id)
+        return (name, value.id)  # type: ignore[attr-defined]
     if name == "list":
-        return (name, tuple(distinct_key(item) for item in value))
+        return (name, tuple(distinct_key(item) for item in value))  # type: ignore[attr-defined]
     return (name, value)
 
 
-def sort_key(value: object) -> tuple:
+def sort_key(value: object) -> tuple[object, ...]:
     """A total order for ORDER BY. Nulls sort last ascending and first descending (Cypher)."""
     if value is None:
         return (1,)
     name = kind(value)
     if name in ("node", "edge"):
-        return (0, _KIND_ORDER.index(name), value.id)
+        return (0, _KIND_ORDER.index(name), value.id)  # type: ignore[attr-defined]
     if name == "list":
-        return (0, _KIND_ORDER.index(name), tuple(sort_key(item) for item in value))
+        return (0, _KIND_ORDER.index(name), tuple(sort_key(item) for item in value))  # type: ignore[attr-defined]
     return (0, _KIND_ORDER.index(name), value)

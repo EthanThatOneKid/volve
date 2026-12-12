@@ -1,3 +1,5 @@
+"""Friends of friends, written in FIRE."""
+
 #%%
 # Friends of friends, from the sketch in docs/ideas.py
 # Run from the repository root: PYTHONPATH=src python examples/friends.py
