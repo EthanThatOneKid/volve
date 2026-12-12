@@ -36,6 +36,7 @@ _ = Nom()
 
 
 def social_graph() -> Graph:
+    """The users and friendships of the friends-of-friends sketch."""
     g = Graph()
     for name in ["alice", "bob", "carol", "dave", "erin", "frank"]:
         g.add_node(name, "User", {"name": name.title()})
@@ -45,7 +46,7 @@ def social_graph() -> Graph:
     return g
 
 
-def test_two_hop_friends_of_friends():
+def test_two_hop_friends_of_friends() -> None:
     User = social_graph().label("User")
 
     query = (user := User())['FRIENDS_WITH'](friend := User())['FRIENDS_WITH'](friendOfAFriend := User())[

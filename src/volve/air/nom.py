@@ -35,14 +35,14 @@ class Nom:
     _ is the recommended convention
     For example: _ = Nom()
     """
-    def __lt__(self, other) -> Logex:
+    def __lt__(self, other: object) -> Logex:
         return NomPod("<", other)
 
-    def __gt__(self, other) -> Logex:
+    def __gt__(self, other: object) -> Logex:
         return NomPod(">", other)
 
-    def __le__(self, other) -> Logex:
+    def __le__(self, other: object) -> Logex:
         return NomPod("<=", other)
 
-    def __ge__(self, other) -> Logex:
+    def __ge__(self, other: object) -> Logex:
         return NomPod(">=", other)
