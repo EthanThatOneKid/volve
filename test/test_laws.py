@@ -5,6 +5,8 @@ import pytest
 from volve.earth.nest import MultiDimensional
 from volve.earth.tree_unpack import Tree
 
+Paths = list[tuple[object, ...]]
+
 # (data, [*+data], [*-data])
 TREES = [
     ({}, [()], [{}]),
@@ -25,25 +27,25 @@ each_tree = pytest.mark.parametrize("data, paths, leaves", TREES, ids=[repr(tree
 
 
 @each_tree
-def test_unpacking_gives_paths_and_leaves(data, paths, leaves):
+def test_unpacking_gives_paths_and_leaves(data: object, paths: Paths, leaves: list[object]) -> None:
     assert [*+Tree(data)] == paths
     assert [*-Tree(data)] == leaves
 
 
 @each_tree
-def test_indexing_by_every_path_gives_every_leaf(data, paths, leaves):
+def test_indexing_by_every_path_gives_every_leaf(data: object, paths: Paths, leaves: list[object]) -> None:
     # data[[*+data]] === [*-data]
     assert MultiDimensional(data)[[*+Tree(data)]] == [*-Tree(data)]
 
 
 @each_tree
-def test_the_empty_path_is_the_identity(data, paths, leaves):
+def test_the_empty_path_is_the_identity(data: object, paths: Paths, leaves: list[object]) -> None:
     # data[()] === data
     assert MultiDimensional(data)[()] == data
 
 
 @each_tree
-def test_a_path_is_successive_indexing(data, paths, leaves):
+def test_a_path_is_successive_indexing(data: object, paths: Paths, leaves: list[object]) -> None:
     # data[a, b, c] === data[a][b][c]
     for path in paths:
         expected = data
@@ -53,7 +55,7 @@ def test_a_path_is_successive_indexing(data, paths, leaves):
 
 
 @each_tree
-def test_nested_tuples_flatten_to_one_path(data, paths, leaves):
+def test_nested_tuples_flatten_to_one_path(data: object, paths: Paths, leaves: list[object]) -> None:
     # data[(a, b), (c, d)] === data[a, b, c, d], wherever the path is split
     tree = MultiDimensional(data)
     for path, leaf in zip(paths, leaves):
@@ -64,16 +66,16 @@ def test_nested_tuples_flatten_to_one_path(data, paths, leaves):
             assert tree[[split]] == [leaf]
 
 
-def test_flattening_works_with_slices_and_lists():
+def test_flattening_works_with_slices_and_lists() -> None:
     tree = MultiDimensional({"a": {"b": [{"c": 1, "d": 2}, {"c": 3, "d": 4}]}})
     assert tree[("a", "b"), (slice(None), "c")] == [1, 3]
     assert tree[("a", "b"), (1, ["c", "d"])] == [3, 4]
 
 
-def test_a_stored_tuple_key_is_still_found():
+def test_a_stored_tuple_key_is_still_found() -> None:
     assert MultiDimensional({("a", "b"): 1})[("a", "b"),] == 1
     assert MultiDimensional({("a", "b"): {"c": 1}})[("a", "b"), "c"] == 1
 
 
-def test_a_missing_nested_path_is_none():
+def test_a_missing_nested_path_is_none() -> None:
     assert MultiDimensional({"a": {"b": 5}})[("a", "x"), ("y",)] is None
