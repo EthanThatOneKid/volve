@@ -1,5 +1,8 @@
 """Laws: identities that hold for every tree."""
 
+from functools import reduce
+from operator import getitem
+
 import pytest
 
 from volve.earth.nest import MultiDimensional
@@ -47,23 +50,18 @@ def test_the_empty_path_is_the_identity(data: object, paths: Paths, leaves: list
 @each_tree
 def test_a_path_is_successive_indexing(data: object, paths: Paths, leaves: list[object]) -> None:
     # data[a, b, c] === data[a][b][c]
-    for path in paths:
-        expected = data
-        for key in path:
-            expected = expected[key]
-        assert MultiDimensional(data)[path] == expected
+    tree = MultiDimensional(data)
+    assert all(tree[path] == reduce(getitem, path, data) for path in paths)
 
 
 @each_tree
 def test_nested_tuples_flatten_to_one_path(data: object, paths: Paths, leaves: list[object]) -> None:
     # data[(a, b), (c, d)] === data[a, b, c, d], wherever the path is split
     tree = MultiDimensional(data)
-    for path, leaf in zip(paths, leaves):
-        for i in range(len(path) + 1):
-            split = (path[:i], path[i:])
-            assert tree[split] == leaf
-            assert tree[(split,)] == leaf
-            assert tree[[split]] == [leaf]
+    splits = [((path[:i], path[i:]), leaf) for path, leaf in zip(paths, leaves) for i in range(len(path) + 1)]
+    assert all(tree[split] == leaf for split, leaf in splits)
+    assert all(tree[(split,)] == leaf for split, leaf in splits)
+    assert all(tree[[split]] == [leaf] for split, leaf in splits)
 
 
 def test_flattening_works_with_slices_and_lists() -> None:
@@ -77,5 +75,7 @@ def test_a_stored_tuple_key_is_still_found() -> None:
     assert MultiDimensional({("a", "b"): {"c": 1}})[("a", "b"), "c"] == 1
 
 
-def test_a_missing_nested_path_is_none() -> None:
-    assert MultiDimensional({"a": {"b": 5}})[("a", "x"), ("y",)] is None
+def test_an_optional_step_inside_a_nested_path_gives_none() -> None:
+    # {x} is an optional step, like JavaScript's ?.: a missing key gives None instead of raising
+    assert MultiDimensional({"a": {"b": 5}})[("a", {"x"}), ("y",)] is None
+    assert MultiDimensional({"a": {"b": 5}})[("a", {"b"}), ()] == 5
