@@ -143,7 +143,7 @@ def _deduplicated(entries: list[Entry]) -> list[Entry]:
 
 def _selected_entries(pattern: Pattern, envs: Sequence[Bindings]) -> list[Entry]:
     """Rows of the selected values: one per match, or one per group when anything is aggregated."""
-    exprs = [expr for _, expr in pattern.selection or ()]
+    exprs = [expr for _, expr in pattern.columns]
     order = [key.expr for key in pattern.order]
     # The first position of each selected expression, by key (reversed, so the first one wins)
     positions = {expr.key(): i for i, expr in reversed(list(enumerate(exprs)))}
@@ -182,6 +182,6 @@ def project(pattern: Pattern, envs: Sequence[Bindings]) -> list[Row]:
 
     # The shape of each row: a Match, a tuple of positional columns, or a dict of named ones
     if (pattern.selection is None): return cast(list[Row], rows)
-    names = [name for name, _ in pattern.selection]
+    names = [name for name, _ in pattern.columns]
     if (names[0] is None):          return [tuple(cast(list[object], row)) for row in rows]
     else:                           return [dict(zip(cast(list[str], names), cast(list[object], row))) for row in rows]

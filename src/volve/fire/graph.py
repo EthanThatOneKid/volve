@@ -23,7 +23,9 @@ _K = TypeVar("_K", bound=Hashable)
 # freeze_properties({"age": np.int64(30), "nick": None}) -> read-only {"age": 30}
 def freeze_properties(properties: Mapping[str, object] | None) -> Mapping[str, object]:
     """Validate and normalize property values. `None` means "absent", as in Cypher, so it is dropped."""
-    checked = {require_name("a property key", key): value for key, value in (properties or {}).items()}
+    match properties:
+        case None: return MappingProxyType({})
+        case _:    checked = {require_name("a property key", key): value for key, value in properties.items()}
     return MappingProxyType({key: _property_value(key, value) for key, value in checked.items() if value is not None})
 
 
@@ -112,8 +114,9 @@ class Graph:
     __hash__ = None  # type: ignore[assignment]
 
     def __eq__(self, other: object) -> bool:
-        if (isinstance(other, Graph)): return (self._nodes, self._edges) == (other._nodes, other._edges)
-        else:                          return NotImplemented
+        match other:
+            case Graph(): return (self._nodes, self._edges) == (other._nodes, other._edges)
+            case _:       return NotImplemented
 
     def __init__(self) -> None:
         self._nodes: dict[str, Node] = {}

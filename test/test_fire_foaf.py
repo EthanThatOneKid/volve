@@ -38,11 +38,10 @@ _ = Nom()
 def social_graph() -> Graph:
     """The users and friendships of the friends-of-friends sketch."""
     g = Graph()
-    for name in ["alice", "bob", "carol", "dave", "erin", "frank"]:
-        g.add_node(name, "User", {"name": name.title()})
-    for a, b in [("alice", "bob"), ("alice", "carol"), ("bob", "carol"), ("bob", "dave"),
-                 ("carol", "dave"), ("carol", "erin"), ("erin", "frank")]:
-        g.add_edge(a, "FRIENDS_WITH", b)
+    friends = [("alice", "bob"), ("alice", "carol"), ("bob", "carol"), ("bob", "dave"),
+               ("carol", "dave"), ("carol", "erin"), ("erin", "frank")]
+    for name in ["alice", "bob", "carol", "dave", "erin", "frank"]: g.add_node(name, "User", {"name": name.title()})
+    for a, b in friends:                                             g.add_edge(a, "FRIENDS_WITH", b)
     return g
 
 

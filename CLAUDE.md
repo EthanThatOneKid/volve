@@ -2,9 +2,9 @@
 
 For agents and people writing code in this repository. Follow [CONTRIBUTING.md](CONTRIBUTING.md)
 (PEP 8, type hints on every callable, docstrings, 80 columns preferred and 120 at most) and the
-rules below, gathered from code review. Readability and findability come first: a reader should
-find where a decision lives in the blink of an eye, and changing a design should touch as little
-code as possible. No black boxes.
+rules below, gathered from code review. They apply to tests and examples as well as `src/`.
+Readability and findability come first: a reader should find where a decision lives in the blink
+of an eye, and changing a design should touch as little code as possible. No black boxes.
 
 ## Comments
 
@@ -81,11 +81,14 @@ code as possible. No black boxes.
 
 - Use `empty(items)` instead of `not items` when testing whether a collection has items, and
   `is_in(x, items)` to test membership by identity (`is`). Both are in `volve.fire.helpers`.
+- Do not lean on truthiness for defaults either (`filters or {}`): match `None` explicitly.
 
 ## Loops and iteration
 
 - Avoid `for` loops when possible: prefer `any`, `all`, comprehensions, `reduce`, and lazy
-  iterables such as generator expressions and `itertools.chain`.
+  iterables such as generator expressions and `itertools.chain`. A loop whose body only has a
+  side effect (adding to a graph or an index, a check that raises) is fine; keep it on one line
+  when short: `for name in names: g.add_node(name, "User")`.
 - Name the offending value with the walrus operator when a check fails:
 
   ```py

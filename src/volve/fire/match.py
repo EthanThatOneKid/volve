@@ -67,8 +67,8 @@ def _steps(env: Env, hop: Hop) -> Iterator[Step]:
     """Edges that continue from a bound end of the hop: (edge, other variable, other node id)."""
     # `near` is bound and `far` is the next variable
     forward = (hop.source in env)  # forward when the source is already bound
-    if forward: near, far = hop.source, hop.target
-    else:       near, far = hop.target, hop.source
+    if (forward): near, far = hop.source, hop.target
+    else:         near, far = hop.target, hop.source
 
     # Retrieve the bound node's id and the relationship type to traverse
     near_node = env[near]

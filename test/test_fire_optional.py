@@ -17,6 +17,7 @@ import pytest
 
 from volve import Nom
 from volve.fire import Graph, Label, collect, count
+from volve.fire.helpers import is_in
 
 _ = Nom()
 
@@ -25,14 +26,10 @@ _ = Nom()
 def graph() -> Graph:
     """ann -> bo -> cy, ann -> cy, dee alone. Only ann and bo have pets."""
     g = Graph()
-    for name in ["ann", "bo", "cy", "dee"]:
-        g.add_node(name, "P", {"name": name})
-    for pet, kind in [("rex", "dog"), ("tom", "cat"), ("fin", "fish")]:
-        g.add_node(pet, "Pet", {"kind": kind})
-    for a, b in [("ann", "bo"), ("bo", "cy"), ("ann", "cy")]:
-        g.add_edge(a, "KNOWS", b)
-    for owner, pet in [("ann", "rex"), ("ann", "tom"), ("bo", "fin")]:
-        g.add_edge(owner, "OWNS", pet)
+    for name in ["ann", "bo", "cy", "dee"]:                              g.add_node(name, "P", {"name": name})
+    for pet, kind in [("rex", "dog"), ("tom", "cat"), ("fin", "fish")]:   g.add_node(pet, "Pet", {"kind": kind})
+    for a, b in [("ann", "bo"), ("bo", "cy"), ("ann", "cy")]:             g.add_edge(a, "KNOWS", b)
+    for owner, pet in [("ann", "rex"), ("ann", "tom"), ("bo", "fin")]:    g.add_edge(owner, "OWNS", pet)
     return g
 
 
@@ -73,7 +70,9 @@ def test_the_plus_may_sit_on_the_opening_node(graph: Graph, labels: tuple[Label,
     def rows(build: Callable[..., Any]) -> list[Any]:
         p, friend, pet = P(), P(), Pet()
         part = build(p, friend, pet)
-        columns = [p['name'], friend['name']] + ([pet['kind']] if pet in set(part.pattern.variables()) else [])
+        # The pet's kind is a column only when the optional part binds the pet
+        if is_in(pet, part.pattern.variables()): columns = [p['name'], friend['name'], pet['kind']]
+        else:                                    columns = [p['name'], friend['name']]
         return p[part, columns]()
 
     assert rows(wrapped) == rows(plain)

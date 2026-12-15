@@ -58,6 +58,14 @@ class Label:
             case _:               raise TypeError(f"{ALIAS_HINT} Got {self.name}[{item!r}].")
 
 
+# _filters(x, {"city": "Paris"}) -> (x['city'] == 'Paris',), _filters(x, None) -> ()
+def _filters(variable: Variable, filters: dict[str, object] | None) -> tuple[Condition, ...]:
+    """The conditions of a dict filter such as `User[{'name': 'Alice'}]`."""
+    match filters:
+        case None: return ()
+        case _:    return tuple(_filter(variable, key, value) for key, value in filters.items())
+
+
 # _filter(x, "city", "Paris") -> x['city'] == 'Paris', _filter(x, "city", ["Paris", "Rome"]) -> one of them
 def _filter(variable: Variable, key: object, expected: object) -> Condition:
     """One entry of a dict filter. Lists and tuples mean "one of", as in docs/history.py."""
@@ -85,7 +93,7 @@ class NodeVar(Variable):
                  filters: dict[str, object] | None = None) -> None:
         self._label, self._name = label, name
         self._graph: Graph | None = getattr(label, "graph", None)  # None for an unlabelled variable
-        self._filters = tuple(_filter(self, key, value) for key, value in (filters or {}).items())
+        self._filters = _filters(self, filters)
 
     def __getitem__(self, item: object) -> PropertyRef | Pattern | PendingHop:
         match item:
@@ -116,7 +124,7 @@ class Rel(Variable):
 
     def __init__(self, type: str, filters: dict[str, object] | None = None, name: str | None = None) -> None:
         self._type, self._name = require_name("a relationship type", type), name
-        self._filters = tuple(_filter(self, key, value) for key, value in (filters or {}).items())
+        self._filters = _filters(self, filters)
 
     def __repr__(self) -> str:
         match self._name:
@@ -303,13 +311,13 @@ def _exists_in(condition: Condition) -> list[Pattern]:
 
 
 # p = x[r:](y); _check_edge_scopes(p[+p]) -> ValueError: `r` would be bound twice
-def _check_edge_scopes(pattern: Pattern, outer: list[Rel] | None = None) -> None:
+def _check_edge_scopes(pattern: Pattern, outer: tuple[Rel, ...] = ()) -> None:
     """An edge variable is bound in one scope only, even when a hop object is reused.
 
     Binding it again in an optional part or an exists sub-pattern (as in `p[+p]`) has no clear meaning.
     """
     scopes = [pattern, *pattern.optionals]
-    bound = [*(outer or []), *(hop.rel for part in scopes for hop in part.hops)]
+    bound = (*outer, *(hop.rel for part in scopes for hop in part.hops))
     if len(unique(bound)) != len(bound):
         raise ValueError("an edge variable can appear in only one hop, counting hops inside optional and "
                          "exists parts; to repeat a pattern, build it again")
@@ -352,12 +360,17 @@ def _is_count(bound: object) -> bool:
 class Pattern:
     """An immutable query. Every operation returns a new pattern.
 
-        p[...] or p(...)   add conditions, optional parts (+q), order keys (+e/-e), a selection, a slice
-        p['R':](y)         continue with a hop from the last node
-        p & q, p & cond    join patterns (sharing variables), or add a condition
-        ~p, p.exists()     "has no match" and "has a match", as conditions
-        +p                 an optional part, for another pattern's brackets
-        p(), list(p)       run it
+        p[...] or p(...)     add conditions, optional parts (+q), order keys (+e/-e), a selection, a slice
+        p['R':](y)           continue with a hop from the last node
+        p & q, p & cond      join patterns (sharing variables), or add a condition
+        ~p, p.exists()       "has no match" and "has a match", as conditions
+        +p                   an optional part, for another pattern's brackets
+        p(), list(p), run()  run it, against `run(graph)` or the graph its labels are bound to
+
+    The same as methods: where(*conditions) (all must hold), optional(q) (Cypher's OPTIONAL
+    MATCH), select(*items) (expressions, or a dict of named ones), order_by(*keys) (a bare
+    expression sorts ascending), distinct() (drop duplicate rows), simple() (distinct node
+    variables bind distinct nodes), validate() (reject unclear patterns before they run).
     """
 
     nodes: tuple[NodeVar, ...] = ()
@@ -400,6 +413,13 @@ class Pattern:
     # --- building -------------------------------------------------------------------------
 
     @property
+    def columns(self) -> list[tuple[str | None, Expr]]:
+        """The selected (name, expression) pairs; empty when nothing is selected."""
+        match self.selection:
+            case None: return []
+            case _:    return list(self.selection)
+
+    @property
     def is_projected(self) -> bool:
         """Whether a selection, order, skip or limit has been added (after which no hops may be)."""
         return (self.selection is not None
@@ -429,33 +449,27 @@ class Pattern:
                        graph=_same_graph(self.graph, hop.target._graph))
 
     def where(self, *conditions: object) -> Pattern:
-        """Add conditions, which must all hold."""
         return replace(self, conditions=(*self.conditions, *(require_condition(c) for c in conditions)))
 
     def optional(self, pattern: Pattern) -> Pattern:
-        """Add an optional part, like Cypher's OPTIONAL MATCH."""
         pattern.require_plain("made optional")
         return replace(self, optionals=(*self.optionals, pattern), graph=_same_graph(self.graph, pattern.graph))
 
     # Selections are all positional, (None, expr), or all named, (name, expr)
     def _select(self, items: tuple[tuple[str | None, Expr], ...]) -> Pattern:
-        old = self.selection or ()
+        old = self.columns
         if (not empty(old) and (old[0][0] is None) != (items[0][0] is None)):
             raise TypeError("select either named columns (a dict) or positional ones, not both")
         return replace(self, selection=(*old, *items))
 
     def select(self, *items: object) -> Pattern:
-        """Choose the result columns: expressions, or a dict of named expressions."""
         if any(not isinstance((bad := item), (dict, Expr)) for item in items):
             raise TypeError(f"cannot select {bad!r}")
         return reduce(Pattern._apply, items, self)
 
     def order_by(self, *keys: Expr | OrderKey) -> Pattern:
-        """Sort by these keys; a bare expression sorts ascending."""
         return replace(self, order=(*self.order, *(_as_order_key(key) for key in keys)))
 
-    # distinct(): drop duplicate rows; simple(): distinct node variables bind distinct nodes;
-    # exists(): a condition that holds when the pattern has a match
     def distinct(self) -> Pattern:  return replace(self, is_distinct=True)
     def simple(self) -> Pattern:    return replace(self, is_simple=True)
     def exists(self) -> Exists:     return Exists(self)
@@ -571,8 +585,7 @@ class Pattern:
 
     def _check_projection(self, visible: set[Variable]) -> None:
         """Check the selection and order keys: bound variables, unique names, and DISTINCT/aggregate rules."""
-        if (self.selection is None): items = []
-        else:                        items = [expr for _, expr in self.selection]
+        items = [expr for _, expr in self.columns]
         ordered = [key.expr for key in self.order]
 
         for expr in [*items, *ordered]:
@@ -580,7 +593,7 @@ class Pattern:
             if (isinstance(expr, Arithmetic) and contains_aggregate(expr)):
                 raise ValueError("arithmetic over aggregates is not supported yet")
 
-        names = [name for name, _ in self.selection or () if name is not None]
+        names = [name for name, _ in self.columns if name is not None]
         if (len(names) != len(set(names))):
             raise ValueError("column names must be unique")
 

@@ -215,8 +215,8 @@ def test_born_filter_order_limit() -> None:
     Cypher; the sketch has it backwards. The double brackets and ``[:5]`` work.
     """
     g = Graph()
-    for i, born in enumerate([1980, 1985, 1992, 1971, 1964, 1999, 1988, 1950]):
-        g.add_node(f"p{i}", "Person", {"name": f"P{born}", "born": born})
+    births = [1980, 1985, 1992, 1971, 1964, 1999, 1988, 1950]
+    for i, born in enumerate(births): g.add_node(f"p{i}", "Person", {"name": f"P{born}", "born": born})
     Person = g.label("Person")
 
     query = (p := Person())[p['born'] < 1990][[p['name'], p['born'], -p['born']]][:5]
