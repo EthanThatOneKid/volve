@@ -7,15 +7,17 @@ from volve import Nom, Pod
 _ = Nom()
 
 
+@pytest.mark.parametrize("copied", [False, True])
 @pytest.mark.parametrize(
     "pod, yes, no, text",
     [(_ < 5, 4, 5, "(_ < 5)"), (_ <= 5, 5, 6, "(_ <= 5)"), (_ > 5, 6, 5, "(_ > 5)"), (_ >= 5, 5, 4, "(_ >= 5)")],
 )
-def test_nom_comparisons_build_pods(pod: Pod, yes: int, no: int, text: str) -> None:
-    for each in (pod, pod.copy()):
-        assert isinstance(each, Pod) and repr(each) == text
-        assert each(yes) is True and each(no) is False
-        assert (each == yes) is True and (each != yes) is False
+def test_nom_comparisons_build_pods(pod: Pod, yes: int, no: int, text: str, copied: bool) -> None:
+    # A copy must behave exactly like the original
+    if (copied): pod = pod.copy()
+    assert isinstance(pod, Pod) and repr(pod) == text
+    assert pod(yes) is True and pod(no) is False
+    assert (pod == yes) is True and (pod != yes) is False
 
 
 def test_noms_combine() -> None:

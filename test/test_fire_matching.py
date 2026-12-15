@@ -441,23 +441,26 @@ SHAPES = [
 ]
 
 
+@pytest.mark.parametrize("simple", [False, True])
 @pytest.mark.parametrize("seed", range(8))
 @pytest.mark.parametrize("shape", SHAPES, ids=str)
-def test_matcher_agrees_with_brute_force(shape: list[tuple[str, str, str]], seed: int) -> None:
+def test_matcher_agrees_with_brute_force(shape: list[tuple[str, str, str]], seed: int, simple: bool) -> None:
+    # A random graph of up to 5 nodes and 8 R edges, the same for every `simple` at a given `seed`
     rng = random.Random(seed)
     g = Graph()
     nodes = [f"n{i}" for i in range(rng.randint(1, 5))]
     for node in nodes:                          g.add_node(node, "N")
     for _edge in range(rng.randint(0, 8)):      g.add_edge(rng.choice(nodes), "R", rng.choice(nodes))
 
-    for simple in [False, True]:
-        names, expected = brute_force(g, shape, simple)
-        variables = {name: g.label("N")(name) for name in names}
-        rels = [Rel("R") for _hop_shape in shape]
-        pattern = reduce(Pattern.__and__, [_hop(variables[a], d, variables[b], r) for (a, d, b), r in zip(shape, rels)])
-        if (simple): pattern = pattern.simple()
-        got = sorted(tuple(m[variables[n]].id for n in names) + tuple(m[r].id for r in rels) for m in pattern())
-        assert got == expected, (pattern, simple)
+    # Build the shape as a FIRE pattern, one fresh edge variable per hop
+    names, expected = brute_force(g, shape, simple)
+    variables = {name: g.label("N")(name) for name in names}
+    rels = [Rel("R") for _hop_shape in shape]
+    pattern = reduce(Pattern.__and__, [_hop(variables[a], d, variables[b], r) for (a, d, b), r in zip(shape, rels)])
+    if (simple): pattern = pattern.simple()
+
+    got = sorted(tuple(m[variables[n]].id for n in names) + tuple(m[r].id for r in rels) for m in pattern())
+    assert got == expected, pattern
 
 
 def test_simple_applies_inside_optional_parts() -> None:

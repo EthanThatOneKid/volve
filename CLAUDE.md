@@ -96,6 +96,7 @@ of an eye, and changing a design should touch as little code as possible. No bla
       raise TypeError(f"membership options must be scalar values, got {bad!r}")
   ```
 
+- In tests, give each case its own `@pytest.mark.parametrize` value instead of looping over cases.
 - `yield` is fine in recursive walks, where a lazy iterable would be harder to follow.
 - Prefer a list when unpacking items only to iterate over them (`[*a, *b]`); keep tuples for
   values that must not change.
