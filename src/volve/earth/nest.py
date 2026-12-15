@@ -7,9 +7,12 @@ def predicate(op):
 class Indexer:
     def __getitem__(self, path): return IndexPath(path)
 
+_ = Indexer()  # _['event', 0, 'script', 'id'] is an IndexPath
+
 class IndexPath:
-    def __init__(self, path):
+    def __init__(self, path, condition=None):
         self.path = path if isinstance(path, tuple) else (path,)
+        self.condition = condition  # set by a comparison: (_['v'] < 5).condition(4) -> True
 
     __hash__     = object.__hash__
     __eq__       = predicate(eq)
@@ -39,6 +42,7 @@ class MultiDimensional:
                 try: value = self._get(data, list(head))
                 except (KeyError, IndexError, TypeError): return None
                 return self._get(value, tail)
+            case slice() if isinstance(data, dict): return [self._get(v, tail) for v in list(data.values())[head]]
             case slice():     return [self._get(v, tail) for v in data[head]]
             case list():      return [self._get(data, [h, *tail]) for h in head]
             # A nested tuple is part of the path, unless the dict has that very tuple as a key
