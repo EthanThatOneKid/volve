@@ -3,12 +3,13 @@
 Anonymous logex 'function' declaration (similar to a lambda expression).
 """
 
-import operator
+from collections.abc import Callable
+from operator import ge, gt, le, lt
 
 from .pod import Pod
 from .logex import Logex
 
-_OPERATORS = {"<": operator.lt, ">": operator.gt, "<=": operator.le, ">=": operator.ge}
+_OPERATORS = {"<": lt, ">": gt, "<=": le, ">=": ge}
 
 
 class NomPod(Pod):
@@ -22,8 +23,11 @@ class NomPod(Pod):
         super().__init__(lambda v: compare(v, operand), f"_ {op} {operand!r}")
         self.op, self.operand = op, operand
 
-    def copy(self) -> Logex:
-        return NomPod(self.op, self.operand)
+    def copy(self) -> Logex: return NomPod(self.op, self.operand)
+
+
+# _ < 5 -> NomPod("<", 5)
+def _pod(op: str) -> Callable[["Nom", object], Logex]: return lambda self, other: NomPod(op, other)
 
 
 class Nom:
@@ -35,14 +39,8 @@ class Nom:
     _ is the recommended convention
     For example: _ = Nom()
     """
-    def __lt__(self, other: object) -> Logex:
-        return NomPod("<", other)
-
-    def __gt__(self, other: object) -> Logex:
-        return NomPod(">", other)
-
-    def __le__(self, other: object) -> Logex:
-        return NomPod("<=", other)
-
-    def __ge__(self, other: object) -> Logex:
-        return NomPod(">=", other)
+    # Build a Pod when comparison operator (<, >, <=, >=)
+    __lt__ = _pod("<")
+    __gt__ = _pod(">")
+    __le__ = _pod("<=")
+    __ge__ = _pod(">=")

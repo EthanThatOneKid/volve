@@ -20,10 +20,8 @@ def names(rows: list[Any]) -> list[tuple[object, ...]]:
 def people() -> Graph:
     """Ann -> Bob -> Cy -> Di, joined by FRIENDS edges."""
     g = Graph()
-    for i, name in enumerate(["Ann", "Bob", "Cy", "Di"]):
-        g.add_node(name, "User", {"name": name, "age": 20 + i})
-    for a, b in [("Ann", "Bob"), ("Bob", "Cy"), ("Cy", "Di")]:
-        g.add_edge(a, "FRIENDS", b)
+    for i, name in enumerate(["Ann", "Bob", "Cy", "Di"]):        g.add_node(name, "User", {"name": name, "age": 20 + i})
+    for a, b in [("Ann", "Bob"), ("Bob", "Cy"), ("Cy", "Di")]:  g.add_edge(a, "FRIENDS", b)
     return g
 
 
@@ -86,8 +84,7 @@ def movies() -> Graph:
     """Keanu Reeves and four movies, joined by edges of several types."""
     g = Graph()
     g.add_node("keanu", "Actor", {"name": "Keanu Reeves"})
-    for m in ["Matrix", "Dracula", "Speed", "Gone"]:
-        g.add_node(m, "Movie", {"name": m})
+    for m in ["Matrix", "Dracula", "Speed", "Gone"]: g.add_node(m, "Movie", {"name": m})
     g.add_node("oscar", "Award", {"name": "Oscar", "Oscar": "Costume Design"})
     g.add_edge("keanu", "ACTED_IN", "Matrix")
     g.add_edge("keanu", "ACTED_IN", "Dracula")

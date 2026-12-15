@@ -8,11 +8,11 @@ from volve import Graph, Nom, collect
 _ = Nom()
 
 g = Graph()
-for name, age in [("alice", 34), ("bob", 27), ("carol", 41), ("dave", 19), ("erin", 52), ("frank", 30)]:
-    g.add_node(name, "User", {"name": name.title(), "age": age})
-for a, b in [("alice", "bob"), ("alice", "carol"), ("bob", "carol"), ("bob", "dave"),
-             ("carol", "dave"), ("carol", "erin"), ("erin", "frank")]:
-    g.add_edge(a, "FRIENDS_WITH", b)
+users = [("alice", 34), ("bob", 27), ("carol", 41), ("dave", 19), ("erin", 52), ("frank", 30)]
+friends = [("alice", "bob"), ("alice", "carol"), ("bob", "carol"), ("bob", "dave"),
+           ("carol", "dave"), ("carol", "erin"), ("erin", "frank")]
+for name, age in users: g.add_node(name, "User", {"name": name.title(), "age": age})
+for a, b in friends:    g.add_edge(a, "FRIENDS_WITH", b)
 User = g.label("User")
 #%%
 # Two hops: friends, and friends of friends

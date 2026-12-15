@@ -23,10 +23,9 @@ def names(rows: list[Any]) -> list[object]:
 def people() -> Graph:
     """Four users, Fay with no age; A -> B -> C and C -> A."""
     g = Graph()
-    for key, age in [("ann", 30), ("bob", 20), ("cy", 40), ("fay", None)]:
-        g.add_node(key, "User", {"name": key, "age": age})
-    for a, b in [("ann", "bob"), ("bob", "cy"), ("cy", "ann")]:
-        g.add_edge(a, "R", b)
+    ages = [("ann", 30), ("bob", 20), ("cy", 40), ("fay", None)]
+    for key, age in ages:                                        g.add_node(key, "User", {"name": key, "age": age})
+    for a, b in [("ann", "bob"), ("bob", "cy"), ("cy", "ann")]:  g.add_edge(a, "R", b)
     return g
 
 
@@ -147,8 +146,7 @@ def test_exists_honours_simple(people: Graph) -> None:
     assert names(x[loop.exists(), x['name']]()) == ["ann", "bob", "cy"]
     assert names(x[x['R':](y)['R':](User())['R':](x).simple().exists(), x['name']]()) == ["ann", "bob", "cy"]
     two = Graph()
-    for key in "ab":
-        two.add_node(key, "N", {"name": key})
+    for key in "ab": two.add_node(key, "N", {"name": key})
     two.add_edge("a", "R", "b")
     two.add_edge("b", "R", "a")
     N = two.label("N")
@@ -268,8 +266,7 @@ def test_conditions_can_be_called_and_copied(people: Graph) -> None:
 def numbers(*values: object) -> Label:
     """The label of a graph with one N node per value, stored as property v."""
     g = Graph()
-    for i, value in enumerate(values):
-        g.add_node(f"n{i}", "N", {"v": value})
+    for i, value in enumerate(values): g.add_node(f"n{i}", "N", {"v": value})
     return g.label("N")
 
 
@@ -322,8 +319,7 @@ def test_ordering_by_an_aggregate_that_is_not_selected(people: Graph) -> None:
 
 def test_ordering_by_one_of_two_similar_aggregates() -> None:
     g = Graph()
-    for key, a, b in [("p", 1, 9), ("q", 5, 1)]:
-        g.add_node(key, "N", {"name": key, "a": a, "b": b})
+    for key, a, b in [("p", 1, 9), ("q", 5, 1)]: g.add_node(key, "N", {"name": key, "a": a, "b": b})
     x = g.label("N")()
     rows = x[{'name': x['name'], 'a': total(x['a'])}, -total(x['b'])]()
     assert [row['name'] for row in rows] == ["p", "q"]
@@ -335,16 +331,25 @@ def test_ordering_without_a_selection(people: Graph) -> None:
     assert [match[x].id for match in x[x['age'] != None, -x['age']]()] == ["cy", "ann", "bob"]  # noqa: E711
 
 
-def test_distinct_ordering_must_use_selected_expressions(people: Graph) -> None:
+@pytest.mark.parametrize("columns", [
+    lambda x, y: (x['name'], -y['name']),
+    lambda x, y: (x, -y),
+    lambda x, y: (x['age'] + 1, -(x['age'] + 2)),
+    lambda x, y: (x['age'] + 1, -(y['age'] + 1)),
+    lambda x, y: (x['age'] + 1, -(x['age'] + y['age'])),
+    lambda x, y: (1 + x['age'], -(2 + x['age'])),
+])
+def test_distinct_ordering_must_use_selected_expressions(people: Graph, columns: Callable[..., Any]) -> None:
     User = people.label("User")
     x, y = User(), User()
-    hop = x['R':](y)
-    for selected, order in [(x['name'], -y['name']), (x, -y), (x['age'] + 1, -(x['age'] + 2)),
-                            (x['age'] + 1, -(y['age'] + 1)), (x['age'] + 1, -(x['age'] + y['age'])),
-                            (1 + x['age'], -(2 + x['age']))]:
-        with pytest.raises(ValueError, match="order by a selected expression"):
-            hop[selected, order].distinct()()
-    assert hop[x['age'] + 1, -(x['age'] + 1)].distinct()() == [(41,), (31,), (21,)]
+    with pytest.raises(ValueError, match="order by a selected expression"):
+        x['R':](y)[columns(x, y)].distinct()()
+
+
+def test_distinct_ordering_by_a_selected_expression(people: Graph) -> None:
+    User = people.label("User")
+    x, y = User(), User()
+    assert x['R':](y)[x['age'] + 1, -(x['age'] + 1)].distinct()() == [(41,), (31,), (21,)]
 
 
 def test_order_keys_unwrap_distinct(people: Graph) -> None:
@@ -353,11 +358,11 @@ def test_order_keys_unwrap_distinct(people: Graph) -> None:
     assert rows == [(40,), (30,), (20,)]
 
 
-def test_arithmetic_over_aggregates_is_refused(people: Graph) -> None:
+@pytest.mark.parametrize("build", [lambda x: count(x) + 1, lambda x: 1 + count(x)])
+def test_arithmetic_over_aggregates_is_refused(people: Graph, build: Callable[..., Any]) -> None:
     x = people.label("User")()
-    for build in (lambda: count(x) + 1, lambda: 1 + count(x)):
-        with pytest.raises(TypeError, match="cannot be used in arithmetic"):
-            build()
+    with pytest.raises(TypeError, match="cannot be used in arithmetic"):
+        build(x)
 
 
 # --- pattern building -----------------------------------------------------------------------
@@ -507,14 +512,19 @@ def test_an_edge_variable_cannot_be_shared_by_joined_patterns(people: Graph) -> 
         User()[r:](User()) & User()[r:](User())
 
 
+@pytest.mark.parametrize("combine", [
+    lambda x, z: (x['age'] > 1) & (z['age'] > 1),
+    lambda x, z: (z['age'] > 1) & (x['age'] > 1),
+    lambda x, z: (x['age'] > 1) | (z['age'] > 1),
+    lambda x, z: (z['age'] > 1) | (x['age'] > 1),
+])
 @pytest.mark.parametrize("wrap", [lambda c: c, lambda c: ~c])
-def test_unbound_variables_are_found_inside_compound_conditions(people: Graph, wrap: Callable[..., Any]) -> None:
+def test_unbound_variables_are_found_inside_compound_conditions(people: Graph, wrap: Callable[..., Any],
+                                                                combine: Callable[..., Any]) -> None:
     User = people.label("User")
     x, z = User(), User()
-    for condition in [(x['age'] > 1) & (z['age'] > 1), (z['age'] > 1) & (x['age'] > 1),
-                      (x['age'] > 1) | (z['age'] > 1), (z['age'] > 1) | (x['age'] > 1)]:
-        with pytest.raises(ValueError, match=r"uses \(?User\(\)"):
-            x[wrap(condition)]()
+    with pytest.raises(ValueError, match=r"uses \(?User\(\)"):
+        x[wrap(combine(x, z))]()
 
 
 def test_unbound_variables_are_found_in_optional_parts_and_exists(people: Graph) -> None:
@@ -545,14 +555,19 @@ def test_an_exists_condition_may_use_variables_its_own_pattern_binds(people: Gra
     assert names(x[deeper.exists(), x['name']]()) == ["ann", "bob", "cy", "fay"]
 
 
-def test_edge_variables_cannot_be_reused_in_exists_under_and_or_not(people: Graph) -> None:
+@pytest.mark.parametrize("combine", [
+    lambda x, reuse: (x['age'] > 1) & reuse,
+    lambda x, reuse: reuse & (x['age'] > 1),
+    lambda x, reuse: ~reuse,
+])
+def test_edge_variables_cannot_be_reused_in_exists_under_and_or_not(people: Graph,
+                                                                   combine: Callable[..., Any]) -> None:
     User = people.label("User")
     x, y = User(), User()
     r = Rel("R")
     reuse = x[r:](User()).exists()
-    for condition in [(x['age'] > 1) & reuse, reuse & (x['age'] > 1), ~reuse]:
-        with pytest.raises(ValueError, match="only one hop"):
-            x[r:](y)[condition]()
+    with pytest.raises(ValueError, match="only one hop"):
+        x[r:](y)[combine(x, reuse)]()
 
 
 # --- values ---------------------------------------------------------------------------------
@@ -608,9 +623,8 @@ def test_objects_with_a_dtype_are_only_unwrapped_when_they_come_from_numpy() -> 
 def test_collected_lists_are_distinct_by_their_items_and_order_by_them() -> None:
     from volve.fire import collect
     g = Graph()
-    for key, group, value in [("a", "g1", 1), ("b", "g1", 2), ("c", "g2", 1), ("d", "g2", 3), ("e", "g3", 1),
-                              ("f", "g3", 2)]:
-        g.add_node(key, "N", {"g": group, "v": value})
+    groups = [("a", "g1", 1), ("b", "g1", 2), ("c", "g2", 1), ("d", "g2", 3), ("e", "g3", 1), ("f", "g3", 2)]
+    for key, group, value in groups: g.add_node(key, "N", {"g": group, "v": value})
     x = g.label("N")()
     by_list = x[{'g': x['g']}, +collect(x['v']), +x['g']]()
     assert [row['g'] for row in by_list] == ["g1", "g3", "g2"]

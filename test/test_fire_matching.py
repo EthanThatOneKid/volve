@@ -3,12 +3,13 @@
 import itertools
 import random
 from collections.abc import Callable
+from functools import reduce
 from typing import Any
 
 import pytest
 
 from volve import Agex, Nom, Pod, o
-from volve.fire import Graph, Label, NodeVar, Pattern, Rel, avg, collect, count, matches, greatest, least, total
+from volve.fire import Edge, Graph, Label, NodeVar, Pattern, Rel, avg, collect, count, matches, greatest, least, total
 
 _ = Nom()
 
@@ -21,11 +22,9 @@ def ids(rows: list[Any]) -> list[tuple[str, ...]]:
 def chain(*edges: tuple[str, str], label: str = "N") -> Graph:
     """A graph with one R edge per (source, target) pair, adding nodes as needed."""
     g = Graph()
-    for edge in edges:
-        for node in edge:
-            if node not in [n.id for n in g.nodes()]:
-                g.add_node(node, label, {"name": node})
-        g.add_edge(edge[0], "R", edge[1])
+    nodes = dict.fromkeys(node for edge in edges for node in edge)  # each node once, in order of appearance
+    for node in nodes:             g.add_node(node, label, {"name": node})
+    for source, target in edges:   g.add_edge(source, "R", target)
     return g
 
 
@@ -50,8 +49,7 @@ def test_branching_patterns_share_the_start_variable() -> None:
 
 def test_disconnected_patterns_are_a_cartesian_product() -> None:
     g = Graph()
-    for n in "ab":
-        g.add_node(n, "A")
+    for n in "ab": g.add_node(n, "A")
     g.add_node("c", "B")
     x, y = g.label("A")(), g.label("B")()
     both = Pattern.starting_at(x) & Pattern.starting_at(y)
@@ -249,8 +247,7 @@ def test_a_long_cycle_terminates() -> None:
     ring = [(f"n{i}", f"n{(i + 1) % 50}") for i in range(50)]
     N = chain(*ring).label("N")
     pattern = N[{'name': 'n0'}]['R'](N)
-    for _hop in range(59):
-        pattern = pattern['R'](N)
+    for _hop in range(59): pattern = pattern['R'](N)
     # 60 hops need 60 distinct edges and the ring only has 50.
     assert pattern() == []
 
@@ -382,30 +379,50 @@ def test_an_unbound_pattern_runs_against_any_graph(social: Graph) -> None:
 # --- the matcher against a brute-force oracle ---------------------------------------------
 
 
+# _orientations(a-[e1]->b, "any") -> [("e1", "a", "b"), ("e1", "b", "a")]; a self-loop only once
+def _orientations(edge: Edge, direction: str) -> list[tuple[str, str, str]]:
+    """The ways a hop in `direction` can walk `edge`: (edge id, node at the hop's source, node at its target)."""
+    forward, backward = (edge.id, edge.source, edge.target), (edge.id, edge.target, edge.source)
+    match direction:
+        case "out":                                 return [forward]
+        case "in":                                  return [backward]
+        case "any" if (edge.source == edge.target): return [forward]
+        case _:                                     return [forward, backward]
+
+
+# _assignment([("a", "out", "b")], [("e1", "n0", "n1")]) -> {"a": "n0", "b": "n1"}, or None if inconsistent
+def _assignment(hops: list[tuple[str, str, str]], picked: tuple[tuple[str, str, str], ...]) -> dict[str, str] | None:
+    """Bind each hop's variables to the nodes of its picked edge; None when a variable gets two nodes."""
+    bound: dict[str, str] = {}
+    consistent = all(bound.setdefault(a, source) == source and bound.setdefault(b, target) == target
+                     for (a, _d, b), (_e, source, target) in zip(hops, picked))
+    if (consistent): return bound
+    else:            return None
+
+
+# brute_force(g, [("a", "out", "b")], simple=False) -> (["a", "b"], [("n0", "n1", "e1"), ...])
 def brute_force(graph: Graph, hops: list[tuple[str, str, str]],
                 simple: bool) -> tuple[list[str], list[tuple[str, ...]]]:
     """Every assignment of (edge, orientation) to hops, checked directly against the definition."""
     names = sorted({name for a, _d, b in hops for name in (a, b)})
-    options = []
-    for _a, direction, _b in hops:
-        choices = []
-        for edge in graph.edges("R"):
-            if direction in ("out", "any"):
-                choices.append((edge.id, edge.source, edge.target))
-            if direction == "in" or (direction == "any" and edge.source != edge.target):
-                choices.append((edge.id, edge.target, edge.source))
-        options.append(choices)
-    found = []
-    for picked in itertools.product(*options):
-        if len({edge_id for edge_id, _s, _t in picked}) != len(picked):
-            continue
-        bound = {}
-        consistent = all(
-            bound.setdefault(a, source) == source and bound.setdefault(b, target) == target
-            for (a, _d, b), (_e, source, target) in zip(hops, picked))
-        if consistent and (not simple or len(set(bound.values())) == len(bound)):
-            found.append(tuple(bound[n] for n in names) + tuple(e for e, _s, _t in picked))
-    return names, sorted(found)
+    # For each hop, every (edge, orientation) it could take
+    options = [[way for edge in graph.edges("R") for way in _orientations(edge, direction)]
+               for _a, direction, _b in hops]
+
+    # Each edge at most once; then each variable one node; with `simple`, each node at most once
+    picks = [picked for picked in itertools.product(*options) if len({e for e, _s, _t in picked}) == len(picked)]
+    assignments = [(picked, _assignment(hops, picked)) for picked in picks]
+    found = [(picked, bound) for picked, bound in assignments if bound is not None]
+    if (simple): found = [(picked, bound) for picked, bound in found if len(set(bound.values())) == len(bound)]
+    return names, sorted(tuple(bound[n] for n in names) + tuple(e for e, _s, _t in picked) for picked, bound in found)
+
+
+# _hop(x, "out", y, r) -> x[r:](y)
+def _hop(x: NodeVar, direction: str, y: NodeVar, rel: Rel) -> Pattern:
+    match direction:
+        case "out": return x[rel:](y)
+        case "in":  return x[:rel](y)
+        case _:     return x[rel](y)
 
 
 SHAPES = [
@@ -424,36 +441,26 @@ SHAPES = [
 ]
 
 
+@pytest.mark.parametrize("simple", [False, True])
 @pytest.mark.parametrize("seed", range(8))
 @pytest.mark.parametrize("shape", SHAPES, ids=str)
-def test_matcher_agrees_with_brute_force(shape: list[tuple[str, str, str]], seed: int) -> None:
+def test_matcher_agrees_with_brute_force(shape: list[tuple[str, str, str]], seed: int, simple: bool) -> None:
+    # A random graph of up to 5 nodes and 8 R edges, the same for every `simple` at a given `seed`
     rng = random.Random(seed)
     g = Graph()
     nodes = [f"n{i}" for i in range(rng.randint(1, 5))]
-    for node in nodes:
-        g.add_node(node, "N")
-    for _edge in range(rng.randint(0, 8)):
-        g.add_edge(rng.choice(nodes), "R", rng.choice(nodes))
+    for node in nodes:                          g.add_node(node, "N")
+    for _edge in range(rng.randint(0, 8)):      g.add_edge(rng.choice(nodes), "R", rng.choice(nodes))
 
-    for simple in (False, True):
-        names, expected = brute_force(g, shape, simple)
-        variables = {name: g.label("N")(name) for name in names}
-        rels, pattern = [], None
-        for a, direction, b in shape:
-            rel = Rel("R")
-            rels.append(rel)
-            x, y = variables[a], variables[b]
-            if direction == "out":
-                step = x[rel:](y)
-            elif direction == "in":
-                step = x[:rel](y)
-            else:
-                step = x[rel](y)
-            pattern = step if pattern is None else pattern & step
-        if simple:
-            pattern = pattern.simple()
-        got = sorted(tuple(m[variables[n]].id for n in names) + tuple(m[r].id for r in rels) for m in pattern())
-        assert got == expected, (pattern, simple)
+    # Build the shape as a FIRE pattern, one fresh edge variable per hop
+    names, expected = brute_force(g, shape, simple)
+    variables = {name: g.label("N")(name) for name in names}
+    rels = [Rel("R") for _hop_shape in shape]
+    pattern = reduce(Pattern.__and__, [_hop(variables[a], d, variables[b], r) for (a, d, b), r in zip(shape, rels)])
+    if (simple): pattern = pattern.simple()
+
+    got = sorted(tuple(m[variables[n]].id for n in names) + tuple(m[r].id for r in rels) for m in pattern())
+    assert got == expected, pattern
 
 
 def test_simple_applies_inside_optional_parts() -> None:
